@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, step, buildLevel, startLevel, stairEnds, FLOORS, VACUUMS, BIN, LEFT, RIGHT, HAZARD_HALF } from '../js/game.js';
+import { createGame, step, buildLevel, startLevel, stairEnds, FLOORS, VACUUMS, BIN, LEFT, RIGHT, HAZARD_HALF, bunnySize } from '../js/game.js';
 
 const run = (g, ticks, input = {}) => { for (let i = 0; i < ticks; i++) step(g, input); };
 const tap = (g, key) => { step(g, {}); step(g, { [key]: true }); step(g, {}); };
@@ -29,7 +29,7 @@ test('title, vacuum choice, then the first room', () => {
 });
 
 for (const [choice, v] of VACUUMS.entries()) {
-  for (const type of Object.keys(HAZARD_HALF)) {
+  for (const type of Object.keys(HAZARD_HALF).filter((t) => t !== 'poop')) {
     test(`${v.name} can jump over ${type}`, () => {
       const g = room(choice);
       g.world.hazards.push({ type, floor: 4, x: 200 });
@@ -42,13 +42,47 @@ for (const [choice, v] of VACUUMS.entries()) {
   }
 }
 
-test('driving into dog poop costs a vacuum and says why', () => {
+test('driving into dog poop only slows you down, for a while', () => {
   const g = room();
   g.world.hazards.push({ type: 'poop', floor: 4, x: 100 });
-  run(g, 60, { right: true });
-  assert.deepEqual([g.mode, g.lives, g.cause], ['hurt', 2, 'poop']);
-  run(g, 120);
-  assert.equal(g.mode, 'play');
+  for (let i = 0; i < 80 && g.muck === 0; i++) step(g, { right: true });
+  assert.deepEqual([g.mode, g.lives, g.shield, g.world.hazards.length], ['play', 3, false, 0]);
+  let x = g.player.x;
+  run(g, 20, { right: true });
+  const slow = g.player.x - x;
+  run(g, 300);
+  x = g.player.x;
+  run(g, 20, { right: true });
+  assert.ok(slow < (g.player.x - x) * 0.7);
+});
+
+test('sticky wheels do not shorten a jump', () => {
+  for (const [choice] of VACUUMS.entries()) {
+    const g = room(choice);
+    g.muck = g.clog = 200;
+    g.world.hazards.push({ type: 'lego', floor: 4, x: 200 });
+    g.player.x = 200 - HAZARD_HALF.lego - 12;
+    step(g, { right: true, jump: true });
+    run(g, 45, { right: true });
+    assert.deepEqual([g.mode, g.lives, g.world.hazards.length], ['play', 3, 1]);
+  }
+});
+
+test('dust bunnies start small, then grow and speed up', () => {
+  const g = room();
+  const bunny = { floor: 0, x: 200, vx: 0.5, hop: 0 };
+  g.world.bunnies = [bunny];
+  const stride = () => { const x = bunny.x; step(g, {}); return Math.abs(bunny.x - x); };
+  const early = stride(), small = bunnySize(bunny);
+  run(g, 3000);
+  assert.ok(small < 0.6 && bunnySize(bunny) > 1.4);
+  assert.ok(stride() > early * 1.6);
+  run(g, 20000);
+  assert.ok(bunnySize(bunny) <= 1.6 && stride() <= 1.2);
+  const paused = bunny.age;
+  tap(g, 'pause');
+  run(g, 100);
+  assert.ok(bunny.age <= paused + 1);
 });
 
 test('jumping never reaches the floor above, and walls hold', () => {

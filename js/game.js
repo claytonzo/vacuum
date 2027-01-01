@@ -33,6 +33,10 @@ const STEP = FLOORS[1] - FLOORS[0]; // stairs rise one floor over the same dista
 export const stairEnds = (st) => ({ bottom: st.x, top: st.x + st.dir * STEP });
 export const stairX = (st, y) => st.x + st.dir * (FLOORS[st.top + 1] - y);
 
+// dust bunnies collect more dust the longer they are left: bigger, then faster
+export const bunnySize = (b) => Math.min(1.6, 0.5 + (b.age || 0) / 2400);
+const bunnyPace = (b) => Math.min(2.2, 1 + (b.age || 0) / 3000);
+
 export function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -145,7 +149,7 @@ export function createGame(seed = Date.now() >>> 0) {
   return {
     seed, random: rng(seed ^ 0x5a5a), mode: 'title', timer: 0, ticks: 0, choice: 0,
     score: 0, high: 0, lives: 3, level: 1, prev: {}, events: [], popups: [],
-    player: null, world: null, bag: 0, heat: 0, overheated: false, combo: 0, comboTimer: 0, slide: 0,
+    player: null, world: null, bag: 0, heat: 0, overheated: false, combo: 0, comboTimer: 0, slide: 0, muck: 0,
     shield: false, turbo: 0, clog: 0, invulnerable: 0, sucking: false, nextLife: 5000, powerTimer: 400,
   };
 }
@@ -155,7 +159,7 @@ const vac = (g) => VACUUMS[g.choice];
 function respawn(g) {
   g.player = { floor: START.floor, x: START.x, y: FLOORS[START.floor], vy: 0, on: 'ground', face: 1, stair: null };
   g.invulnerable = 120;
-  g.turbo = g.clog = g.slide = g.heat = 0;
+  g.turbo = g.clog = g.muck = g.slide = g.heat = 0;
   g.overheated = false;
 }
 
@@ -222,7 +226,9 @@ function stairAt(g, floor, x, dir) {
 
 function movePlayer(g, input, jumpPressed) {
   const p = g.player, v = vac(g);
-  let speed = v.speed * (g.turbo > 0 ? 1.35 : 1) * (g.clog > 0 ? 0.55 : 1);
+  // gunk drags on the wheels, so it does not slow or shorten a jump
+  const gunked = (g.clog > 0 || g.muck > 0) && p.on !== 'air';
+  let speed = v.speed * (g.turbo > 0 ? 1.35 : 1) * (gunked ? 0.55 : 1);
   if (g.bag >= v.bag) speed *= 0.85; // a full bag is heavy
 
   if (p.on === 'stairs') {
@@ -259,7 +265,8 @@ function movePlayer(g, input, jumpPressed) {
     }
     if (jumpPressed) {
       p.on = 'air';
-      p.vy = -v.jump * (g.clog > 0 ? 0.85 : 1);
+      p.vy = -v.jump;
+      speed = v.speed * (g.turbo > 0 ? 1.35 : 1) * (g.bag >= v.bag ? 0.85 : 1);
       g.events.push('jump');
     }
   }
@@ -308,7 +315,7 @@ function updateMess(g) {
       const m = list[i];
       const sucked = !full && inSuction(g, m.floor, m.x);
       if (sucked) m.x += Math.sign(p.x - m.x) * Math.min(2.6, Math.abs(p.x - m.x));
-      const reached = touching(g, m.floor, m.x, 5, 12) || (sucked && Math.abs(p.x - m.x) < 12);
+      const reached = touching(g, m.floor, m.x, list === w.bunnies ? 5 * bunnySize(m) : 5, 12) || (sucked && Math.abs(p.x - m.x) < 12);
       if (!reached) continue;
       if (full) {
         if (g.ticks % 90 === 0) g.popups.push({ text: 'BAG FULL!', x: p.x, y: p.y - 30, life: 60 });
@@ -328,10 +335,11 @@ function updateMess(g) {
 function updateBunnies(g) {
   for (const b of g.world.bunnies) {
     const p = g.player;
+    b.age = (b.age || 0) + 1;
     b.hop = (b.hop + 1) % 60;
     // skittish: drift away from the vacuum
     if (b.floor === p.floor && Math.abs(b.x - p.x) < 46 && !g.sucking) b.vx = Math.abs(b.vx) * (b.x < p.x ? -1 : 1);
-    b.x += b.vx;
+    b.x += b.vx * bunnyPace(b);
     if (b.x < LEFT + 4 || b.x > RIGHT - 4) {
       b.vx = -b.vx;
       b.x = Math.min(RIGHT - 4, Math.max(LEFT + 4, b.x));
@@ -366,6 +374,11 @@ function updateHazards(g) {
       g.slide = 24;
       say('WHOOPS!');
       g.events.push('slip');
+    } else if (h.type === 'poop') { // disgusting, but not fatal
+      list.splice(i, 1);
+      g.muck = 300;
+      say('EWW! STICKY WHEELS');
+      g.events.push('clog');
     } else if (g.invulnerable === 0) {
       if (h.type !== 'puddle') list.splice(i, 1);
       hit(g, h.type);
@@ -536,7 +549,7 @@ function updatePowerups(g) {
 
 function play(g, input, jumpPressed) {
   g.ticks++;
-  for (const key of ['turbo', 'clog', 'slide', 'invulnerable', 'comboTimer']) if (g[key] > 0) g[key]--;
+  for (const key of ['turbo', 'clog', 'muck', 'slide', 'invulnerable', 'comboTimer']) if (g[key] > 0) g[key]--;
   useSuction(g, input);
   movePlayer(g, input, jumpPressed);
   updateBunnies(g);

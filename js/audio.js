@@ -58,7 +58,7 @@ export function createAudio() {
     update(game) {
       if (!ac) return;
       const on = !muted && game.mode === 'play';
-      const pitch = MOTOR[IDS[game.choice]] * (game.sucking ? 1.5 : 1) * (game.clog > 0 ? 0.6 : 1);
+      const pitch = MOTOR[IDS[game.choice]] * (game.sucking ? 1.5 : 1) * (game.clog > 0 || game.muck > 0 ? 0.6 : 1);
       motor.frequency.setTargetAtTime(pitch, ac.currentTime, 0.05);
       motorGain.gain.setTargetAtTime(on ? (game.sucking ? 0.05 : 0.012) : 0, ac.currentTime, 0.03);
       if (!muted) for (const name of game.events) EFFECTS[name]?.forEach(tone);

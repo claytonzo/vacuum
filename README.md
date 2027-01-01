@@ -20,8 +20,8 @@ Phones and tablets get on-screen buttons.
 ## The game
 
 - **Four vacuums:** Mini Buster (quick, tiny bag), Old Reliable (vintage upright that survives a hit), Cyclone 3000 (very long suction, runs hot) and Shop Beast (drinks puddles).
-- **Mess:** dust, crumbs, cereal, popcorn, hair and hopping dust bunnies.
-- **Jump over:** LEGO bricks, toy blocks, rubber ducks, toy cars, bouncy balls, roller skates, mousetraps, puddles, banana peels (you skid), and socks and cords (they jam you).
+- **Mess:** dust, crumbs, cereal, popcorn, hair and hopping dust bunnies, which start small and then grow and speed up the longer you leave them.
+- **Jump over:** dog poop (it gums up your wheels and slows you), LEGO bricks, toy blocks, rubber ducks, toy cars, bouncy balls, roller skates, mousetraps, puddles, banana peels (you skid), and socks and cords (they jam you).
 - **The dogs:** one wanders in, squats, and leaves you something else to jump.
 - **Trouble:** the Grime Monster and the cat.
 - **Bag:** fills up as you clean. Empty it at the bin.

@@ -1,5 +1,5 @@
 // Draws a game state onto a 480 x 336 canvas. All art is drawn in code.
-import { W, H, FLOORS, BIN, VACUUMS, ROOMS, stairEnds } from './game.js';
+import { W, H, FLOORS, BIN, VACUUMS, ROOMS, stairEnds, bunnySize } from './game.js';
 
 // wallpaper, wallpaper pattern, floor boards
 const THEMES = {
@@ -234,11 +234,15 @@ function drawCat(cat, t) {
 }
 
 function drawBunny(b) {
-  const y = FLOORS[b.floor] - 6 - Math.max(0, Math.sin((b.hop / 60) * Math.PI * 2)) * 4;
-  for (const [dx, dy, r] of [[-4, 0, 4], [4, 0, 4], [0, -2, 5.5]]) disc(b.x + dx, y + dy, r, '#c9c4cc');
-  line(b.x - 2, y - 6, b.x - 4, y - 12, '#c9c4cc', 2.5);
-  line(b.x + 2, y - 6, b.x + 4, y - 12, '#c9c4cc', 2.5);
-  eyes(b.x, y - 2, Math.sign(b.vx), 4);
+  const size = bunnySize(b), y = -6;
+  c.save();
+  c.translate(b.x, FLOORS[b.floor] - Math.max(0, Math.sin((b.hop / 60) * Math.PI * 2)) * 4);
+  c.scale(size, size);
+  for (const [dx, dy, r] of [[-4, 0, 4], [4, 0, 4], [0, -2, 5.5]]) disc(dx, y + dy, r, '#c9c4cc');
+  line(-2, y - 6, -4, y - 12, '#c9c4cc', 2.5);
+  line(2, y - 6, 4, y - 12, '#c9c4cc', 2.5);
+  eyes(0, y - 2, Math.sign(b.vx), 4);
+  c.restore();
 }
 
 function drawPowerup(u, t) {
@@ -387,7 +391,7 @@ function hud(g) {
   meter(300, 'BAG', bag, '#c89b6d', bag >= 1 && g.ticks % 30 < 15);
   meter(390, 'HEAT', g.heat / 100, '#ffb02e', g.overheated);
   text(`VACS ${g.lives}`, 300, 28, 11, '#fff', 'left');
-  const status = [g.shield && 'SHIELD', g.turbo > 0 && 'TURBO', g.clog > 0 && 'CLOGGED', g.combo > 1 && g.comboTimer > 0 && `x${g.combo}`];
+  const status = [g.shield && 'SHIELD', g.turbo > 0 && 'TURBO', g.clog > 0 && 'CLOGGED', g.muck > 0 && 'STICKY', g.combo > 1 && g.comboTimer > 0 && `x${g.combo}`];
   text(status.filter(Boolean).join(' '), 360, 28, 11, '#7fe3ff', 'left');
 }
 
@@ -400,7 +404,7 @@ function panel(lines, y = 70, h = 190) {
 }
 
 const CAUSES = {
-  poop: 'You ran over dog poop. Yuck.', lego: 'A LEGO brick cracked your nozzle.', blocks: 'Toy blocks jammed the brushes.',
+  lego: 'A LEGO brick cracked your nozzle.', blocks: 'Toy blocks jammed the brushes.',
   duck: 'You swallowed a rubber duck. Squeak.', car: 'Run over by a toy car.', ball: 'Bonked by a bouncy ball.',
   skate: 'You tripped on a roller skate.', trap: 'SNAP! Mousetrap.', puddle: 'Water in the motor!',
   monster: 'The Grime Monster got you.', dog: 'The dog tackled you.', cat: 'The cat attacked.',
@@ -469,6 +473,7 @@ export function render(ctx, g, t) {
     if (g.shield) disc(p.x, p.y - 12, 18, '#7fe3ff33');
     if (g.turbo > 0) disc(p.x - p.face * 16, p.y - 6, 3 + (t % 4), '#ffb02ecc');
     drawVacuum(c, VACUUMS[g.choice].id, p.x, p.y, p.face, t);
+    if (g.muck > 0) for (let i = 0; i < 3; i++) disc(p.x - p.face * (11 + i * 7), p.y - 1.5, 2.2 - i * 0.5, '#6b3f1d');
   }
 
   if (w.d.dark && g.mode !== 'clear') {
