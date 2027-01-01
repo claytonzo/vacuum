@@ -18,9 +18,20 @@ export const VACUUMS = [
     speed: 1.6, jump: 3.95, bag: 24, reach: 66, heat: 0.6, wet: true },
 ];
 
-export const ROOMS = ['Kitchen', 'Living Room', "Kid's Room", 'Garage', 'Basement', 'Attic'];
+export const HOUSES = ['Starter Home', 'Family House', 'The Rental', 'Toy Explosion', "Power's Out", 'Party Aftermath'];
+export const ROOMS = ['Attic', 'Bedroom', 'Bathroom', 'Living Room', 'Kitchen']; // floor by floor, top first
 export const MESS_POINTS = { dust: 10, crumb: 10, cereal: 15, popcorn: 15, hair: 20 };
-export const HAZARD_HALF = { poop: 7, lego: 7, puddle: 12, sock: 8 };
+export const HAZARD_HALF = {
+  poop: 7, lego: 7, blocks: 8, duck: 8, sock: 8, puddle: 12, car: 10, banana: 8, ball: 7, skate: 10, trap: 9, cord: 11,
+};
+// what turns up on the floor, by the level it first appears
+const CLUTTER = [['lego', 'blocks', 'duck'], ['sock', 'car', 'puddle'], ['banana', 'ball'], ['skate', 'trap', 'cord']];
+const ROLLERS = ['car', 'ball'];
+const COATS = 4;
+const STEP = FLOORS[1] - FLOORS[0]; // stairs rise one floor over the same distance across
+
+export const stairEnds = (st) => ({ bottom: st.x, top: st.x + st.dir * STEP });
+export const stairX = (st, y) => st.x + st.dir * (FLOORS[st.top + 1] - y);
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -39,10 +50,12 @@ export function difficulty(level) {
     bunnies: Math.min(1 + Math.floor(level / 2), 5),
     monsters: level >= 4 ? 2 : 1,
     monsterSpeed: Math.min(0.45 + level * 0.08, 1.25),
-    dog: level >= 2,
+    dogs: level >= 4 ? 2 : 1,
+    dogEvery: Math.max(240, 660 - level * 60),
+    maxPoop: Math.min(3 + level, 10),
     cat: level >= 3,
     dark: level % 6 === 5, // every Basement
-    ladders: level <= 2 ? 2 : 1,
+    stairs: level <= 2 ? 2 : 1,
   };
 }
 
@@ -52,29 +65,42 @@ export function buildLevel(level, seed) {
   const between = (a, b) => a + r() * (b - a);
   const pick = (list) => list[Math.floor(r() * list.length)];
 
-  const ladders = []; // joins floor `top` and `top + 1`
+  const stairs = []; // joins floor `top` and `top + 1`
   for (let top = 0; top < FLOORS.length - 1; top++) {
-    const want = top % 2 === 0 ? d.ladders : 1;
-    for (let n = 0, tries = 0; n < want && tries < 200; tries++) {
-      const x = Math.round(between(60, W - 70));
-      if (ladders.some((l) => Math.abs(l.top - top) <= 1 && Math.abs(l.x - x) < 70)) continue;
-      ladders.push({ top, x });
+    const want = top % 2 === 0 ? d.stairs : 1;
+    for (let n = 0, tries = 0; n < want && tries < 300; tries++) {
+      const x = Math.round(between(70, W - 90));
+      const dir = r() < 0.5 ? -1 : 1;
+      const st = { top, x, dir }, ends = stairEnds(st);
+      if (ends.top < 44 || ends.top > W - 44) continue;
+      if (top === FLOORS.length - 2 && (x < START.x + 60 || x > BIN.x - 40)) continue;
+      const near = stairs.some((o) => {
+        const other = stairEnds(o);
+        if (o.top === top) return Math.abs((ends.top + ends.bottom) - (other.top + other.bottom)) / 2 < STEP + 30;
+        if (o.top === top - 1) return Math.abs(ends.top - other.bottom) < 44;
+        if (o.top === top + 1) return Math.abs(ends.bottom - other.top) < 44;
+        return false;
+      });
+      if (near) continue;
+      stairs.push(st);
       n++;
     }
   }
-  const ladderXs = (floor) => ladders.filter((l) => l.top === floor || l.top === floor - 1).map((l) => l.x);
 
-  const types = ['poop', 'lego'];
-  if (level >= 2) types.push('puddle');
-  if (level >= 3) types.push('sock');
+  const types = CLUTTER.slice(0, Math.min(level, CLUTTER.length)).flat();
   const hazards = [];
-  for (let tries = 0; hazards.length < d.hazards && tries < 600; tries++) {
+  for (let tries = 0; hazards.length < d.hazards && tries < 900; tries++) {
     const floor = Math.floor(r() * FLOORS.length);
     const x = Math.round(between(30, W - 30));
-    if (ladderXs(floor).some((lx) => Math.abs(lx - x) < 38)) continue;
-    if (hazards.some((h) => h.floor === floor && Math.abs(h.x - x) < 76)) continue;
+    // the newest kind of clutter is always in the house
+    const type = hazards.length === 0 ? pick(CLUTTER[Math.min(level, CLUTTER.length) - 1]) : pick(types);
+    const roller = ROLLERS.includes(type);
+    if (!stairsClear(stairs, floor, x, roller ? 52 : 38)) continue;
+    if (hazards.some((h) => h.floor === floor && Math.abs(h.x - x) < (roller || h.vx ? 100 : 76))) continue;
     if (floor === START.floor && (x < 110 || x > BIN.x - 60)) continue;
-    hazards.push({ type: hazards.length === 0 ? 'poop' : pick(types), floor, x });
+    const h = { type, floor, x };
+    if (roller) Object.assign(h, { home: x, vx: type === 'car' ? 0.5 : 0.35 });
+    hazards.push(h);
   }
 
   const clear = (floor, x, gap) => !hazards.some((h) => h.floor === floor && Math.abs(h.x - x) < gap);
@@ -100,17 +126,26 @@ export function buildLevel(level, seed) {
     m.y = FLOORS[m.floor];
     monsters.push(m);
   }
-  const dog = d.dog ? { floor: 1 + Math.floor(r() * 3), x: -OFFSTAGE, vx: 0.6, drop: 420 } : null;
+  const dogs = [];
+  for (let i = 0; i < d.dogs; i++) dogs.push({ state: 'away', wait: 150 + i * 300, floor: 0, x: -OFFSTAGE, vx: 0, spot: null, coat: 0 });
   const cat = d.cat ? { floor: Math.floor(r() * 4), x: between(60, W - 60), vx: 0, nap: 120 } : null;
 
-  return { level, room: ROOMS[(level - 1) % ROOMS.length], d, ladders, hazards, mess, bunnies, monsters, dog, cat, powerups: [] };
+  return { level, house: HOUSES[(level - 1) % HOUSES.length], d, stairs, hazards, mess, bunnies, monsters, dogs, cat, powerups: [] };
+}
+
+// is x on this floor clear of the top and bottom of every staircase?
+function stairsClear(stairs, floor, x, gap) {
+  return !stairs.some((st) => {
+    const ends = stairEnds(st);
+    return (st.top === floor && Math.abs(ends.top - x) < gap) || (st.top === floor - 1 && Math.abs(ends.bottom - x) < gap);
+  });
 }
 
 export function createGame(seed = Date.now() >>> 0) {
   return {
     seed, random: rng(seed ^ 0x5a5a), mode: 'title', timer: 0, ticks: 0, choice: 0,
     score: 0, high: 0, lives: 3, level: 1, prev: {}, events: [], popups: [],
-    player: null, world: null, bag: 0, heat: 0, overheated: false, combo: 0, comboTimer: 0,
+    player: null, world: null, bag: 0, heat: 0, overheated: false, combo: 0, comboTimer: 0, slide: 0,
     shield: false, turbo: 0, clog: 0, invulnerable: 0, sucking: false, nextLife: 5000, powerTimer: 400,
   };
 }
@@ -118,9 +153,9 @@ export function createGame(seed = Date.now() >>> 0) {
 const vac = (g) => VACUUMS[g.choice];
 
 function respawn(g) {
-  g.player = { floor: START.floor, x: START.x, y: FLOORS[START.floor], vy: 0, on: 'ground', face: 1, ladder: null };
+  g.player = { floor: START.floor, x: START.x, y: FLOORS[START.floor], vy: 0, on: 'ground', face: 1, stair: null };
   g.invulnerable = 120;
-  g.turbo = g.clog = g.heat = 0;
+  g.turbo = g.clog = g.slide = g.heat = 0;
   g.overheated = false;
 }
 
@@ -179,9 +214,10 @@ function hit(g, cause) {
   g.sucking = false;
 }
 
-function ladderAt(g, floor, x, dir) {
+// the staircase that can be entered from here, going up (-1) or down (1)
+function stairAt(g, floor, x, dir) {
   const top = dir < 0 ? floor - 1 : floor;
-  return g.world.ladders.find((l) => l.top === top && Math.abs(l.x - x) <= 10);
+  return g.world.stairs.find((st) => st.top === top && Math.abs(stairEnds(st)[dir < 0 ? 'bottom' : 'top'] - x) <= 12);
 }
 
 function movePlayer(g, input, jumpPressed) {
@@ -189,28 +225,36 @@ function movePlayer(g, input, jumpPressed) {
   let speed = v.speed * (g.turbo > 0 ? 1.35 : 1) * (g.clog > 0 ? 0.55 : 1);
   if (g.bag >= v.bag) speed *= 0.85; // a full bag is heavy
 
-  if (p.on === 'ladder') {
-    const top = FLOORS[p.ladder.top], bottom = FLOORS[p.ladder.top + 1];
-    const dir = input.up ? -1 : input.down ? 1 : 0;
-    p.y = Math.min(bottom, Math.max(top, p.y + dir * speed * 0.85));
-    if (p.y === top || p.y === bottom) {
-      p.floor = p.y === top ? p.ladder.top : p.ladder.top + 1;
+  if (p.on === 'stairs') {
+    const st = p.stair, high = FLOORS[st.top], low = FLOORS[st.top + 1];
+    // up/down climb; left/right also work, following the slope
+    const climb = input.up ? 1 : input.down ? -1 : ((input.right ? 1 : 0) - (input.left ? 1 : 0)) * st.dir;
+    p.y = Math.min(low, Math.max(high, p.y - climb * speed * 0.72));
+    p.x = stairX(st, p.y);
+    if (climb) p.face = climb * st.dir;
+    if ((p.y === high && climb > 0) || (p.y === low && climb < 0)) {
+      p.floor = p.y === high ? st.top : st.top + 1;
       p.on = 'ground';
     }
     return;
   }
 
-  const dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  let dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  if (g.slide > 0) { // skidding: no steering, but you can still jump
+    dx = p.face;
+    speed *= 1.4;
+  }
   if (dx) p.face = dx;
 
   if (p.on === 'ground') {
     const dir = input.up ? -1 : input.down ? 1 : 0;
-    const ladder = dir && ladderAt(g, p.floor, p.x, dir);
-    if (ladder && !jumpPressed) {
-      p.on = 'ladder';
-      p.ladder = ladder;
-      p.x = ladder.x;
-      p.y += dir * speed * 0.85;
+    const stair = dir && stairAt(g, p.floor, p.x, dir);
+    if (stair && !jumpPressed) {
+      p.on = 'stairs';
+      p.stair = stair;
+      g.slide = 0;
+      p.y += dir * speed * 0.72;
+      p.x = stairX(stair, p.y);
       return;
     }
     if (jumpPressed) {
@@ -235,7 +279,7 @@ function movePlayer(g, input, jumpPressed) {
 // is a thing at (floor, x) inside the suction cone?
 function inSuction(g, floor, x) {
   const p = g.player;
-  if (!g.sucking || floor !== p.floor || p.on === 'ladder') return false;
+  if (!g.sucking || floor !== p.floor || p.on === 'stairs') return false;
   const ahead = (x - p.x) * p.face;
   return ahead > -4 && ahead < vac(g).reach * (g.turbo > 0 ? 1.4 : 1);
 }
@@ -299,6 +343,10 @@ function updateHazards(g) {
   const list = g.world.hazards, v = vac(g);
   for (let i = list.length - 1; i >= 0; i--) {
     const h = list[i];
+    if (h.vx) { // toys that roll back and forth
+      h.x += h.vx;
+      if (Math.abs(h.x - h.home) >= 14) h.vx = -h.vx;
+    }
     if (h.type === 'puddle' && v.wet && g.bag < v.bag && (touching(g, h.floor, h.x, 10, 6) || inSuction(g, h.floor, h.x))) {
       list.splice(i, 1);
       collect(g, 40, h.x, FLOORS[h.floor]);
@@ -307,13 +355,19 @@ function updateHazards(g) {
     // shrink the hit box a little so that near misses count as misses
     if (!touching(g, h.floor, h.x, HAZARD_HALF[h.type] - 4, 8)) continue;
     if (h.type === 'puddle' && v.wet) continue;
-    if (h.type === 'sock') {
+    const say = (text) => g.popups.push({ text, x: h.x, y: FLOORS[h.floor] - 30, life: 60 });
+    if (h.type === 'sock' || h.type === 'cord') {
       list.splice(i, 1);
-      g.clog = 300;
-      g.popups.push({ text: 'SOCK CLOG!', x: h.x, y: FLOORS[h.floor] - 30, life: 60 });
+      g.clog = h.type === 'sock' ? 300 : 180;
+      say(h.type === 'sock' ? 'SOCK CLOG!' : 'TANGLED!');
       g.events.push('clog');
+    } else if (h.type === 'banana') {
+      list.splice(i, 1);
+      g.slide = 24;
+      say('WHOOPS!');
+      g.events.push('slip');
     } else if (g.invulnerable === 0) {
-      if (h.type === 'poop' || h.type === 'lego') list.splice(i, 1);
+      if (h.type !== 'puddle') list.splice(i, 1);
       hit(g, h.type);
       if (g.mode !== 'play') return;
     }
@@ -328,27 +382,31 @@ function updateMonster(g, m) {
   const p = g.player, sucked = inSuction(g, m.floor, m.x);
   if (sucked) m.stun = 20;
   if (m.stun > 0) m.stun--;
-  const speed = g.world.d.monsterSpeed * (m.stun > 0 ? 0.25 : 1);
+  // the second monster is slower, so the two do not travel as one
+  const speed = g.world.d.monsterSpeed * (m === g.world.monsters[1] ? 0.75 : 1) * (m.stun > 0 ? 0.25 : 1);
 
   if (m.climb) {
-    m.y += m.climb * speed;
     const goal = FLOORS[m.floor + m.climb];
+    m.y += m.climb * speed * 0.72;
     if ((m.y - goal) * m.climb >= 0) {
       m.floor += m.climb;
       m.y = goal;
       m.climb = 0;
     }
+    m.x = stairX(m.stair, m.y);
   } else {
     let targetX = p.x;
     if (m.floor !== p.floor) {
       const dir = Math.sign(p.floor - m.floor);
       const top = dir < 0 ? m.floor - 1 : m.floor;
-      const ladders = g.world.ladders.filter((l) => l.top === top);
-      ladders.sort((a, b) => Math.abs(a.x - m.x) - Math.abs(b.x - m.x));
-      targetX = ladders[0].x;
+      const entry = (st) => stairEnds(st)[dir < 0 ? 'bottom' : 'top'];
+      const ways = g.world.stairs.filter((st) => st.top === top);
+      ways.sort((a, b) => Math.abs(entry(a) - m.x) - Math.abs(entry(b) - m.x));
+      targetX = entry(ways[0]);
       if (Math.abs(targetX - m.x) <= speed) {
         m.x = targetX;
         m.climb = dir;
+        m.stair = ways[0];
         return;
       }
     }
@@ -368,28 +426,64 @@ function updateMonster(g, m) {
   }
 }
 
-function updatePets(g) {
-  const { dog, cat, hazards } = g.world;
-  if (dog) {
-    dog.x += dog.vx;
-    if ((dog.x < -OFFSTAGE && dog.vx < 0) || (dog.x > W + OFFSTAGE && dog.vx > 0)) {
-      dog.vx = -dog.vx;
-      // out of sight, so it can come back on another floor
-      if (g.random() < 0.5) dog.floor = Math.floor(g.random() * 4);
-    }
-    if (--dog.drop <= 0) {
-      dog.drop = Math.max(260, 700 - g.level * 60);
-      const roomy = !hazards.some((h) => h.floor === dog.floor && Math.abs(h.x - dog.x) < 76);
-      const offLadder = !g.world.ladders.some((l) => (l.top === dog.floor || l.top === dog.floor - 1) && Math.abs(l.x - dog.x) < 30);
-      const fair = !(dog.floor === g.player.floor && Math.abs(g.player.x - dog.x) < 70);
-      const indoors = dog.x > LEFT + 10 && dog.x < RIGHT - 10;
-      if (indoors && roomy && offLadder && fair && hazards.length < 14) {
-        hazards.push({ type: 'poop', floor: dog.floor, x: Math.round(dog.x) });
-        g.events.push('woof');
-      }
-    }
-    if (touching(g, dog.floor, dog.x, 8, 14)) hit(g, 'dog');
+// somewhere a dog can do its business without making the room impossible
+function dogSpot(g, floor) {
+  const { hazards, stairs, d } = g.world;
+  if (hazards.filter((h) => h.type === 'poop').length >= d.maxPoop) return null;
+  for (let tries = 0; tries < 20; tries++) {
+    const x = Math.round(50 + g.random() * (W - 100));
+    if (!stairsClear(stairs, floor, x, 40)) continue;
+    if (hazards.some((h) => h.floor === floor && Math.abs(h.x - x) < 64)) continue;
+    if (floor === START.floor && (x < 110 || x > BIN.x - 60)) continue;
+    return x;
   }
+  return null;
+}
+
+function updateDog(g, dog) {
+  const { hazards, d } = g.world;
+  if (dog.state === 'away') {
+    if (--dog.wait > 0) return;
+    const fromLeft = g.random() < 0.5;
+    dog.floor = Math.floor(g.random() * FLOORS.length);
+    dog.x = fromLeft ? -OFFSTAGE : W + OFFSTAGE;
+    dog.vx = (fromLeft ? 1 : -1) * Math.min(1.1, 0.6 + g.level * 0.05);
+    dog.coat = Math.floor(g.random() * COATS);
+    dog.spot = dogSpot(g, dog.floor);
+    dog.state = 'walk';
+    g.events.push('woof');
+    return;
+  }
+  if (dog.state === 'squat') {
+    if (--dog.timer <= 0) {
+      const x = Math.round(dog.x - Math.sign(dog.vx) * 9); // it lands behind the dog
+      const underPlayer = g.player.floor === dog.floor && Math.abs(g.player.x - x) < 30;
+      if (!underPlayer) {
+        hazards.push({ type: 'poop', floor: dog.floor, x });
+        g.events.push('plop');
+      }
+      dog.state = 'walk';
+    }
+  } else {
+    dog.x += dog.vx;
+    if (dog.spot !== null && (dog.x - dog.spot) * dog.vx >= 0) {
+      dog.x = dog.spot;
+      dog.spot = null;
+      dog.state = 'squat';
+      dog.timer = 100;
+    }
+    if ((dog.x < -OFFSTAGE && dog.vx < 0) || (dog.x > W + OFFSTAGE && dog.vx > 0)) {
+      dog.state = 'away';
+      dog.wait = d.dogEvery;
+      return;
+    }
+  }
+  if (touching(g, dog.floor, dog.x, 8, 14)) hit(g, 'dog');
+}
+
+function updatePets(g) {
+  const { dogs, cat } = g.world;
+  for (const dog of dogs) if (g.mode === 'play') updateDog(g, dog);
   if (cat && g.mode === 'play') {
     if (cat.nap > 0) {
       if (--cat.nap === 0) {
@@ -442,7 +536,7 @@ function updatePowerups(g) {
 
 function play(g, input, jumpPressed) {
   g.ticks++;
-  for (const key of ['turbo', 'clog', 'invulnerable', 'comboTimer']) if (g[key] > 0) g[key]--;
+  for (const key of ['turbo', 'clog', 'slide', 'invulnerable', 'comboTimer']) if (g[key] > 0) g[key]--;
   useSuction(g, input);
   movePlayer(g, input, jumpPressed);
   updateBunnies(g);

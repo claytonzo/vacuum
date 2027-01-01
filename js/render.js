@@ -1,13 +1,13 @@
 // Draws a game state onto a 480 x 336 canvas. All art is drawn in code.
-import { W, H, FLOORS, BIN, VACUUMS } from './game.js';
+import { W, H, FLOORS, BIN, VACUUMS, ROOMS, stairEnds } from './game.js';
 
+// wallpaper, wallpaper pattern, floor boards
 const THEMES = {
-  Kitchen: ['#24435c', '#2a4d68', '#c98d4b'],
-  'Living Room': ['#4a2e52', '#553761', '#a8713f'],
-  "Kid's Room": ['#1f5260', '#266070', '#d69a55'],
-  Garage: ['#3b4046', '#454b52', '#8d9299'],
-  Basement: ['#232a26', '#2b332e', '#77706a'],
-  Attic: ['#4b3524', '#573f2b', '#b98a58'],
+  Attic: ['#4b3524', '#573f2b', '#8a6340'],
+  Bedroom: ['#3d3566', '#4a417a', '#b07a48'],
+  Bathroom: ['#3f7078', '#4d838b', '#c9d4d8'],
+  'Living Room': ['#6b3a42', '#7a454e', '#a8713f'],
+  Kitchen: ['#5d6b45', '#6a7a50', '#c98d4b'],
 };
 
 let c;
@@ -127,6 +127,44 @@ const HAZARD = {
   lego: (x, y) => { rect(x - 7, y - 6, 14, 6, '#e0342b'); rect(x - 5, y - 9, 4, 3, '#ff5a50'); rect(x + 1, y - 9, 4, 3, '#ff5a50'); },
   puddle: (x, y) => { c.fillStyle = '#5cc8ffcc'; c.beginPath(); c.ellipse(x, y - 2, 13, 3.5, 0, 0, Math.PI * 2); c.fill(); rect(x - 5, y - 4, 5, 1, '#fff'); },
   sock: (x, y) => { rect(x - 2, y - 13, 7, 9, '#eee'); rect(x - 8, y - 5, 13, 5, '#eee'); rect(x - 2, y - 13, 7, 2, '#e33'); rect(x - 2, y - 10, 7, 2, '#36c'); },
+  blocks: (x, y) => {
+    for (const [dx, dy, color, letter] of [[-9, -9, '#3b82f6', 'A'], [1, -9, '#f59e0b', 'B'], [-4, -18, '#10b981', 'C']]) {
+      rect(x + dx, y + dy, 9, 9, color);
+      text(letter, x + dx + 4.5, y + dy + 7.5, 8);
+    }
+  },
+  duck: (x, y) => { disc(x - 1, y - 5, 6, '#ffd60a'); rect(x - 7, y - 5, 12, 5, '#ffd60a'); disc(x + 4, y - 11, 4.5, '#ffd60a'); rect(x + 7, y - 11, 5, 3, '#fb8500'); disc(x + 5, y - 12, 1, '#111'); },
+  car: (x, y) => { rect(x - 11, y - 9, 22, 6, '#2ec4b6'); rect(x - 5, y - 14, 11, 5, '#2ec4b6'); rect(x - 3, y - 13, 4, 4, '#cdf3ff'); disc(x - 6, y - 3, 3.2, '#111'); disc(x + 6, y - 3, 3.2, '#111'); },
+  banana: (x, y) => {
+    line(x, y - 7, x - 9, y - 1, '#ffd84d', 3.5);
+    line(x, y - 7, x + 9, y - 1, '#ffd84d', 3.5);
+    line(x, y - 7, x + 1, y - 1, '#ffe680', 3.5);
+    rect(x - 1, y - 10, 3, 3, '#6b4f1d');
+  },
+  ball: (x, y, t) => {
+    disc(x, y - 7, 7, '#ef476f');
+    const a = x / 7 + t / 60;
+    line(x - Math.cos(a) * 7, y - 7 - Math.sin(a) * 7, x + Math.cos(a) * 7, y - 7 + Math.sin(a) * 7, '#fff', 2);
+  },
+  skate: (x, y) => { rect(x - 8, y - 13, 8, 9, '#ff70a6'); rect(x - 8, y - 8, 18, 4, '#ff70a6'); for (const dx of [-6, 0, 6]) disc(x + dx, y - 2, 2.4, '#333'); },
+  trap: (x, y, t) => {
+    rect(x - 10, y - 3, 20, 3, '#caa472');
+    line(x - 8, y - 4, x + 2, y - 10, '#d7dde2', 1.5);
+    line(x - 8, y - 10, x + 2, y - 10, '#d7dde2', 1.5);
+    rect(x + 4, y - 7, 5, 4, '#ffcf3f');
+    if (t % 50 < 6) text('!', x, y - 13, 10, '#ff8a80');
+  },
+  cord: (x, y) => {
+    c.strokeStyle = '#111';
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.moveTo(x - 12, y - 1);
+    for (let i = 0; i < 3; i++) c.quadraticCurveTo(x - 8 + i * 8, y - 12, x - 4 + i * 8, y - 2);
+    c.stroke();
+    rect(x + 8, y - 7, 6, 5, '#e5e5e5');
+    rect(x + 14, y - 6, 3, 1, '#bbb');
+    rect(x + 14, y - 4, 3, 1, '#bbb');
+  },
 };
 
 function drawMonster(m, t, scared) {
@@ -142,16 +180,36 @@ function drawMonster(m, t, scared) {
   rect(x + 2, y - 8, 2, 3, '#fff');
 }
 
+const DOGS = [['#c9925a', '#7a4f2a'], ['#f1ece0', '#8a6d4b'], ['#4a4a52', '#2a2a30'], ['#d9a441', '#a86f1f']];
+
 function drawDog(d, t) {
-  const x = d.x, y = FLOORS[d.floor], f = Math.sign(d.vx);
-  rect(x - 11, y - 12, 20, 8, '#c9925a');
-  disc(x + 10 * f, y - 14, 6, '#c9925a');
-  rect(x + 10 * f - 2 - 3 * f, y - 20, 4, 8, '#7a4f2a');
-  disc(x + 15 * f, y - 13, 1.8, '#111');
-  disc(x + 11 * f, y - 15, 1.2, '#111');
-  line(x - 10 * f, y - 10, x - 15 * f, y - 15 - ((t >> 3) % 2) * 3, '#c9925a', 3);
-  const leg = (t >> 3) % 2 ? 2 : -2;
-  for (const dx of [-7, 5]) rect(x + dx + (dx < 0 ? leg : -leg), y - 5, 3, 5, '#a8733f');
+  if (d.state === 'away') return;
+  const [body, dark] = DOGS[d.coat];
+  const squat = d.state === 'squat', f = Math.sign(d.vx);
+  const x = d.x + (squat && d.timer < 45 ? (t % 4 < 2 ? 0.8 : -0.8) : 0), y = FLOORS[d.floor];
+  const back = squat ? 5 : 0; // the rear end drops
+  c.strokeStyle = body;
+  c.lineWidth = 9;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(x - 8 * f, y - 10 + back);
+  c.lineTo(x + 6 * f, y - 11);
+  c.stroke();
+  c.lineCap = 'butt';
+  disc(x + 10 * f, y - 16, 6, body);
+  disc(x + 15 * f, y - 15, 3.2, body);
+  disc(x + 17.5 * f, y - 16, 1.6, '#111');
+  disc(x + 11 * f, y - 18, 1.2, '#111');
+  line(x + 7 * f, y - 20, x + 5 * f, y - 12, dark, 4);
+  line(x - 11 * f, y - 11 + back, x - 16 * f, y - (squat ? 20 : 15 + ((t >> 3) % 2) * 3), body, 3);
+  const step = !squat && (t >> 3) % 2 ? 2 : -2;
+  rect(x + 5 * f - 1.5 - step, y - 7, 3, 7, dark); // front leg
+  if (squat) line(x - 8 * f, y - 5, x - 3 * f, y - 1, dark, 3.5);
+  else rect(x - 8 * f - 1.5 + step, y - 7, 3, 7, dark);
+  if (squat) {
+    text(d.timer < 45 ? 'hnnng' : '...', x, y - 27, 9, '#ffe9b0');
+    if (d.timer < 18) disc(x - 9 * f, y - 2 - d.timer / 5, 2.5, '#6b3f1d');
+  }
 }
 
 function drawCat(cat, t) {
@@ -200,21 +258,113 @@ function drawPowerup(u, t) {
   }
 }
 
-function drawRoom(w, t) {
-  const [wall, stripe, wood] = THEMES[w.room];
-  rect(0, 0, W, H, wall);
-  for (let x = 0; x < W; x += 40) rect(x, 30, 18, H, stripe);
-  FLOORS.forEach((y) => {
-    rect(0, y, W, 7, wood);
-    rect(0, y + 5, W, 2, '#0005');
-    for (let x = (y % 48); x < W; x += 48) rect(x, y, 1, 7, '#0006');
-  });
-  for (const l of w.ladders) {
-    const top = FLOORS[l.top], bottom = FLOORS[l.top + 1];
-    rect(l.x - 9, top - 4, 3, bottom - top + 4, '#f1d5b5');
-    rect(l.x + 6, top - 4, 3, bottom - top + 4, '#f1d5b5');
-    for (let y = top + 6; y < bottom; y += 10) rect(l.x - 7, y, 14, 2, '#f1d5b5');
+// furniture sits behind the action, faded so it never looks like clutter
+const FURNITURE = {
+  Attic: (y) => {
+    for (const [x, w, h] of [[20, 26, 18], [48, 18, 12], [300, 22, 22], [430, 28, 16]]) {
+      rect(x, y - h, w, h, '#a57c4f');
+      rect(x + w / 2 - 2, y - h, 4, h, '#d6b88a');
+    }
+    disc(200, y - 30, 11, '#1b2a4a');
+    disc(203, y - 32, 3, '#fff7c2');
+  },
+  Bedroom: (y) => {
+    rect(30, y - 14, 70, 9, '#e8e4f0');
+    rect(52, y - 16, 48, 11, '#5a7bd8');
+    rect(28, y - 28, 6, 28, '#7a4f2a');
+    rect(100, y - 18, 5, 18, '#7a4f2a');
+    rect(34, y - 19, 14, 6, '#fff');
+    rect(370, y - 38, 40, 38, '#8a5a32');
+    for (let i = 0; i < 3; i++) rect(386, y - 31 + i * 12, 8, 2, '#f0d9a0');
+    rect(230, y - 44, 26, 20, '#f2c94c');
+    disc(243, y - 34, 6, '#e8483f');
+  },
+  Bathroom: (y) => {
+    rect(40, y - 20, 62, 16, '#fff');
+    rect(46, y - 4, 6, 4, '#bbb');
+    rect(90, y - 4, 6, 4, '#bbb');
+    rect(44, y - 38, 3, 18, '#ccd');
+    rect(44, y - 38, 12, 3, '#ccd');
+    rect(300, y - 22, 12, 22, '#fff');
+    rect(310, y - 12, 16, 8, '#fff');
+    rect(400, y - 44, 24, 22, '#bfefff');
+    rect(398, y - 18, 28, 5, '#fff');
+    rect(409, y - 13, 6, 13, '#ddd');
+  },
+  'Living Room': (y) => {
+    rect(60, y - 22, 78, 16, '#c0504d');
+    rect(52, y - 16, 10, 14, '#a8403d');
+    rect(136, y - 16, 10, 14, '#a8403d');
+    rect(256, y - 36, 44, 28, '#111');
+    rect(259, y - 33, 38, 22, '#4fa3d1');
+    rect(262, y - 8, 32, 8, '#6b4a2f');
+    rect(390, y - 30, 3, 30, '#888');
+    rect(382, y - 42, 19, 13, '#ffe08a');
+    rect(180, y - 44, 34, 22, '#d9b36c');
+    rect(183, y - 41, 28, 16, '#5b8c5a');
+  },
+  Kitchen: (y) => {
+    rect(54, y - 48, 30, 48, '#e9eef2');
+    rect(54, y - 30, 30, 2, '#99a');
+    rect(78, y - 44, 3, 10, '#778');
+    rect(140, y - 20, 70, 20, '#b98a58');
+    rect(138, y - 23, 74, 4, '#eee');
+    rect(150, y - 31, 16, 8, '#d33');
+    rect(270, y - 22, 34, 22, '#555b66');
+    rect(275, y - 15, 24, 11, '#222');
+    for (const x of [278, 296]) disc(x, y - 22, 3, '#222');
+    rect(340, y - 46, 36, 30, '#f4f4f4');
+    rect(343, y - 43, 30, 24, '#8fd3ff');
+    rect(357, y - 43, 2, 24, '#fff');
+  },
+};
+
+function drawStairs(st) {
+  const low = FLOORS[st.top + 1], high = FLOORS[st.top], { bottom, top } = stairEnds(st);
+  const steps = 7, size = (low - high) / steps;
+  c.fillStyle = '#5a3a22';
+  c.beginPath();
+  c.moveTo(bottom - st.dir * 8, low);
+  c.lineTo(top - st.dir * 8, high);
+  c.lineTo(top + st.dir * 4, high);
+  c.lineTo(top + st.dir * 4, low);
+  c.fill();
+  for (let i = 0; i < steps; i++) {
+    const x = bottom + st.dir * i * size, y = low - (i + 1) * size;
+    rect(x - 7, y, size + 8, 3, '#e3b57a');
+    rect(x - 7, y + 3, size + 8, 1.5, '#0006');
   }
+  line(bottom - st.dir * 8, low - 20, top - st.dir * 8, high - 20, '#f1d5b5', 2.5);
+  line(bottom - st.dir * 8, low - 20, bottom - st.dir * 8, low, '#f1d5b5', 2.5);
+  line(top - st.dir * 8, high - 20, top - st.dir * 8, high, '#f1d5b5', 2.5);
+}
+
+function drawHouse(w) {
+  rect(0, 0, W, H, '#1a1410');
+  FLOORS.forEach((y, floor) => {
+    const name = ROOMS[floor], [wall, pattern, boards] = THEMES[name];
+    const ceiling = floor ? FLOORS[floor - 1] + 7 : 34;
+    rect(0, ceiling, W, y - ceiling, wall);
+    if (name === 'Bathroom') {
+      for (let x = 0; x < W; x += 16) rect(x, ceiling, 1, y - ceiling, pattern);
+      for (let row = ceiling; row < y; row += 12) rect(0, row, W, 1, pattern);
+    } else if (name === 'Bedroom' || name === 'Kitchen') {
+      for (let x = 10; x < W; x += 26) for (let row = ceiling + 8; row < y - 6; row += 16) rect(x + (row % 32 ? 0 : 13), row, 3, 3, pattern);
+    } else {
+      for (let x = 0; x < W; x += 36) rect(x, ceiling, name === 'Attic' ? 3 : 14, y - ceiling, pattern);
+    }
+    c.save();
+    c.globalAlpha = 0.5;
+    FURNITURE[name](y);
+    c.restore();
+    rect(0, y - 4, W, 4, '#0003'); // skirting
+    text(name, 10, ceiling + 11, 8, '#ffffff77', 'left');
+    rect(0, y, W, 7, boards);
+    rect(0, y + 5, W, 2, '#0005');
+    for (let x = y % 48; x < W; x += 48) rect(x, y, 1, 7, '#0006');
+  });
+  for (const x of [0, W - 5]) rect(x, 34, 5, H - 34, '#8c4a3a'); // outside walls
+  w.stairs.forEach(drawStairs);
   const by = FLOORS[BIN.floor];
   rect(BIN.x - 10, by - 20, 20, 20, '#5b6770');
   rect(BIN.x - 12, by - 23, 24, 4, '#8996a0');
@@ -231,7 +381,7 @@ function hud(g) {
   rect(0, 0, W, 34, '#0b0f1acc');
   text(`SCORE ${g.score}`, 6, 14, 12, '#fff', 'left');
   text(`HIGH ${g.high}`, 6, 28, 10, '#9fb0c8', 'left');
-  text(`${g.level}. ${g.world.room}`, W / 2, 14, 12, '#ffd23f');
+  text(`${g.level}. ${g.world.house}`, W / 2, 14, 12, '#ffd23f');
   text(`mess left ${g.world.mess.length + g.world.bunnies.length}`, W / 2, 28, 10, '#9fb0c8');
   const bag = g.bag / VACUUMS[g.choice].bag;
   meter(300, 'BAG', bag, '#c89b6d', bag >= 1 && g.ticks % 30 < 15);
@@ -249,7 +399,12 @@ function panel(lines, y = 70, h = 190) {
   for (const [s, dy, size, color] of lines) text(s, W / 2, y + dy, size, color);
 }
 
-const CAUSES = { poop: 'You ran over dog poop. Yuck.', lego: 'A LEGO brick cracked your nozzle.', puddle: 'Water in the motor!', monster: 'The Grime Monster got you.', dog: 'The dog tackled you.', cat: 'The cat attacked.' };
+const CAUSES = {
+  poop: 'You ran over dog poop. Yuck.', lego: 'A LEGO brick cracked your nozzle.', blocks: 'Toy blocks jammed the brushes.',
+  duck: 'You swallowed a rubber duck. Squeak.', car: 'Run over by a toy car.', ball: 'Bonked by a bouncy ball.',
+  skate: 'You tripped on a roller skate.', trap: 'SNAP! Mousetrap.', puddle: 'Water in the motor!',
+  monster: 'The Grime Monster got you.', dog: 'The dog tackled you.', cat: 'The cat attacked.',
+};
 
 export function render(ctx, g, t) {
   c = ctx;
@@ -258,10 +413,10 @@ export function render(ctx, g, t) {
     for (let i = 0; i < 40; i++) disc((i * 97 + t / 3) % W, (i * 53) % H, 1 + (i % 3), '#ffffff18');
     text('V A C U U M', W / 2, 52, 38, '#ffd23f');
     if (g.mode === 'title') {
-      text('Clean every room. Mind the dog.', W / 2, 80, 13);
+      text('Clean every house. Mind the dog.', W / 2, 80, 13);
       VACUUMS.forEach((v, i) => drawVacuum(c, v.id, 120 + i * 80, 140, 1, t));
       panel([
-        ['ARROWS  move and climb', 24, 12],
+        ['ARROWS  move, take the stairs', 24, 12],
         ['SPACE   jump over the nasty stuff', 42, 12],
         ['X or Z  suction (watch the heat)', 60, 12],
         ['P pause     M mute', 78, 12],
@@ -293,12 +448,12 @@ export function render(ctx, g, t) {
   }
 
   const w = g.world, p = g.player;
-  drawRoom(w, t);
+  drawHouse(w);
   for (const m of w.mess) MESS[m.type](m.x, FLOORS[m.floor]);
   for (const h of w.hazards) HAZARD[h.type](h.x, FLOORS[h.floor], t);
   w.powerups.forEach((u) => drawPowerup(u, t));
   w.bunnies.forEach(drawBunny);
-  if (w.dog) drawDog(w.dog, t);
+  w.dogs.forEach((d) => drawDog(d, t));
   if (w.cat) drawCat(w.cat, t);
   w.monsters.forEach((m) => drawMonster(m, t, g.turbo > 0));
 
@@ -326,20 +481,20 @@ export function render(ctx, g, t) {
   hud(g);
 
   if (g.mode === 'intro') {
-    const news = { 2: 'The DOG is home. Watch where it goes.', 3: 'Socks clog you. The CAT is awake.', 4: 'Now there are TWO monsters.', 5: 'The lights are out!' };
+    const news = { 1: 'Suck up the mess. Watch for the dog.', 2: 'Socks, toy cars and spills.', 3: 'The CAT is awake. Banana peels!', 4: 'Two dogs, two monsters, mousetraps.', 5: 'The lights are out!' };
     panel([
-      [`ROOM ${g.level}: ${w.room.toUpperCase()}`, 34, 20, '#ffd23f'],
+      [`HOUSE ${g.level}: ${w.house.toUpperCase()}`, 34, 20, '#ffd23f'],
       [news[g.level] || 'Suck up every bit of mess.', 62, 12],
     ], 120, 84);
   }
   if (g.mode === 'paused') panel([['PAUSED', 38, 22, '#ffd23f'], ['press P to continue', 62, 12]], 130, 80);
   if (g.mode === 'hurt') panel([[CAUSES[g.cause] || 'Ouch!', 32, 13, '#ff8a80']], 140, 52);
-  if (g.mode === 'clear') panel([['ROOM CLEAN!', 36, 24, '#7dff9b'], [`bonus ${g.bonus}`, 64, 14]], 120, 84);
+  if (g.mode === 'clear') panel([['HOUSE CLEAN!', 36, 24, '#7dff9b'], [`bonus ${g.bonus}`, 64, 14]], 120, 84);
   if (g.mode === 'over') {
     panel([
       ['GAME OVER', 40, 28, '#ff8a80'],
       [`score ${g.score}`, 74, 16],
-      [`best ${g.high}   rooms reached ${g.level}`, 98, 12, '#9fb0c8'],
+      [`best ${g.high}   houses reached ${g.level}`, 98, 12, '#9fb0c8'],
       ['ENTER to play again', 130, 13, '#ffd23f'],
     ], 90, 150);
   }

@@ -13,6 +13,8 @@ const EFFECTS = {
   overheat: [[1200, 600, 0.4, 'square']],
   woof: [[180, 90, 0.09, 'sawtooth'], [180, 90, 0.09, 'sawtooth', 0.14]],
   meow: [[700, 950, 0.12, 'triangle'], [950, 500, 0.2, 'triangle', 0.12]],
+  plop: [[200, 60, 0.18, 'sine']],
+  slip: [[300, 900, 0.25, 'sine']],
   life: [[700, 1400, 0.3, 'square']],
   clear: [523, 659, 784, 1047].map((f, i) => [f, f, 0.16, 'square', i * 0.13]),
 };

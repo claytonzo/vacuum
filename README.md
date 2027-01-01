@@ -1,14 +1,14 @@
 # Vacuum
 
-Clean every room. Mind the dog.
+Clean every house. Mind the dog.
 
 **Play:** https://claytonzo.github.io/vacuum/
 
-You are a vacuum cleaner. Suck up every bit of mess to move to the next room, while dodging what a vacuum should never run over.
+You are a vacuum cleaner. Each house has five floors, from the kitchen up to the attic. Suck up every bit of mess to move to the next house, while dodging what a vacuum should never run over.
 
 | Keys | Action |
 |---|---|
-| Arrows or WASD | move, climb ladders |
+| Arrows or WASD | move; up or down at a staircase to take the stairs |
 | Space | jump |
 | X or Z | suction |
 | P / Esc | pause |
@@ -21,11 +21,12 @@ Phones and tablets get on-screen buttons.
 
 - **Four vacuums:** Mini Buster (quick, tiny bag), Old Reliable (vintage upright that survives a hit), Cyclone 3000 (very long suction, runs hot) and Shop Beast (drinks puddles).
 - **Mess:** dust, crumbs, cereal, popcorn, hair and hopping dust bunnies.
-- **Hazards:** dog poop, LEGO bricks, puddles and clogging socks. Jump them.
-- **Trouble:** the Grime Monster, the dog (who leaves fresh poop) and the cat.
+- **Jump over:** LEGO bricks, toy blocks, rubber ducks, toy cars, bouncy balls, roller skates, mousetraps, puddles, banana peels (you skid), and socks and cords (they jam you).
+- **The dogs:** one wanders in, squats, and leaves you something else to jump.
+- **Trouble:** the Grime Monster and the cat.
 - **Bag:** fills up as you clean. Empty it at the bin.
 - **Power-ups:** coins, filters (shield) and batteries (turbo, and you can eat the monster).
-- Rooms get harder: more mess and hazards, faster monsters, then two of them, and the lights go out in the basement.
+- Houses get harder: more clutter, more visits from the dog, faster monsters, then two of them, and the power goes out.
 
 ## Classic
 

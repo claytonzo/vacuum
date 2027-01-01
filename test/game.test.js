@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, step, buildLevel, startLevel, FLOORS, VACUUMS, BIN, LEFT, RIGHT, HAZARD_HALF } from '../js/game.js';
+import { createGame, step, buildLevel, startLevel, stairEnds, FLOORS, VACUUMS, BIN, LEFT, RIGHT, HAZARD_HALF } from '../js/game.js';
 
 const run = (g, ticks, input = {}) => { for (let i = 0; i < ticks; i++) step(g, input); };
 const tap = (g, key) => { step(g, {}); step(g, { [key]: true }); step(g, {}); };
@@ -11,7 +11,7 @@ function room(choice = 0) {
   g.choice = choice;
   startLevel(g, 1);
   g.mode = 'play';
-  Object.assign(g.world, { hazards: [], mess: [{ type: 'dust', floor: 0, x: 240 }], bunnies: [], monsters: [], powerups: [] });
+  Object.assign(g.world, { hazards: [], mess: [{ type: 'dust', floor: 0, x: 240 }], bunnies: [], monsters: [], powerups: [], dogs: [], cat: null });
   g.invulnerable = 0;
   g.powerTimer = 1e9;
   return g;
@@ -29,14 +29,14 @@ test('title, vacuum choice, then the first room', () => {
 });
 
 for (const [choice, v] of VACUUMS.entries()) {
-  for (const type of ['poop', 'lego', 'puddle', 'sock']) {
+  for (const type of Object.keys(HAZARD_HALF)) {
     test(`${v.name} can jump over ${type}`, () => {
       const g = room(choice);
       g.world.hazards.push({ type, floor: 4, x: 200 });
       g.player.x = 200 - HAZARD_HALF[type] - 12;
       step(g, { right: true, jump: true });
       run(g, 45, { right: true });
-      assert.deepEqual([g.mode, g.lives, g.clog, g.world.hazards.length], ['play', 3, 0, 1]);
+      assert.deepEqual([g.mode, g.lives, g.clog, g.slide, g.world.hazards.length], ['play', 3, 0, 0, 1]);
       assert.ok(g.player.x > 200 + HAZARD_HALF[type]);
     });
   }
@@ -63,14 +63,33 @@ test('jumping never reaches the floor above, and walls hold', () => {
   assert.equal(g.player.x, RIGHT);
 });
 
-test('ladders go up and down', () => {
+test('stairs run diagonally, both ways, with arrows or by walking them', () => {
+  for (const dir of [-1, 1]) {
+    const g = room();
+    const stair = { top: 3, x: 240, dir };
+    g.world.stairs = [stair];
+    const ends = stairEnds(stair);
+    g.player.x = ends.bottom + 5;
+    run(g, 80, { up: true });
+    assert.deepEqual([g.player.floor, g.player.y, g.player.on], [3, FLOORS[3], 'ground']);
+    assert.ok(Math.abs(g.player.x - ends.top) < 1);
+    run(g, 80, { down: true });
+    assert.deepEqual([g.player.floor, g.player.y], [4, FLOORS[4]]);
+    run(g, 20, { up: true });
+    assert.equal(g.player.on, 'stairs');
+    run(g, 80, dir > 0 ? { right: true } : { left: true });
+    assert.equal(g.player.floor, 3);
+  }
+});
+
+test('a banana peel makes you skid', () => {
   const g = room();
-  const ladder = g.world.ladders.find((l) => l.top === 3);
-  g.player.x = ladder.x + 4;
-  run(g, 60, { up: true });
-  assert.deepEqual([g.player.floor, g.player.y, g.player.on], [3, FLOORS[3], 'ground']);
-  run(g, 60, { down: true });
-  assert.deepEqual([g.player.floor, g.player.y], [4, FLOORS[4]]);
+  g.world.hazards.push({ type: 'banana', floor: 4, x: 60 });
+  for (let i = 0; i < 40 && g.slide === 0; i++) step(g, { right: true });
+  const x = g.player.x;
+  run(g, 30);
+  assert.ok(g.player.x > x + 30);
+  assert.equal(g.lives, 3);
 });
 
 test('suction pulls in distant mess', () => {
@@ -106,8 +125,7 @@ test('cleaning the last piece moves on to a harder room', () => {
   step(g, {});
   assert.equal(g.mode, 'clear');
   run(g, 250);
-  assert.deepEqual([g.mode, g.level, g.world.room], ['intro', 2, 'Living Room']);
-  assert.ok(g.world.dog);
+  assert.deepEqual([g.mode, g.level, g.world.house], ['intro', 2, 'Family House']);
 });
 
 test('the monster finds a player on another floor, and turbo eats it', () => {
@@ -131,15 +149,19 @@ test('pause freezes the room', () => {
   assert.deepEqual([g.mode, g.player.x], ['paused', x]);
 });
 
-test('every generated room is fair', () => {
+test('every generated house is fair, and starts with no poop', () => {
   for (let seed = 0; seed < 300; seed++) {
     for (let level = 1; level <= 12; level++) {
       const w = buildLevel(level, seed);
-      for (let top = 0; top < 4; top++) assert.ok(w.ladders.some((l) => l.top === top), `ladder ${seed}/${level}/${top}`);
+      for (let top = 0; top < 4; top++) assert.ok(w.stairs.some((s) => s.top === top), `stairs ${seed}/${level}/${top}`);
       assert.ok(w.mess.length >= 8, `mess ${seed}/${level}`);
       for (const h of w.hazards) {
+        assert.notEqual(h.type, 'poop');
         assert.ok(!w.hazards.some((o) => o !== h && o.floor === h.floor && Math.abs(o.x - h.x) < 76));
-        assert.ok(!w.ladders.some((l) => (l.top === h.floor || l.top === h.floor - 1) && Math.abs(l.x - h.x) < 38));
+        for (const s of w.stairs) {
+          if (s.top === h.floor) assert.ok(Math.abs(stairEnds(s).top - h.x) >= 38);
+          if (s.top === h.floor - 1) assert.ok(Math.abs(stairEnds(s).bottom - h.x) >= 38);
+        }
         assert.ok(!(h.floor === 4 && h.x < 110));
       }
     }
@@ -162,22 +184,28 @@ test('long random play never crashes', () => {
   }
 });
 
-test('the dog walks smoothly and only changes floor out of sight', () => {
+test('a dog walks in, squats, poops and leaves, without flickering', () => {
   for (let seed = 0; seed < 40; seed++) {
     const g = createGame(seed);
-    startLevel(g, 2);
+    startLevel(g, 1 + (seed % 5));
     g.mode = 'play';
-    Object.assign(g.world, { monsters: [] });
-    const dog = g.world.dog;
-    let { x, floor, vx } = dog, turns = 0;
-    for (let i = 0; i < 6000; i++) {
+    Object.assign(g.world, { monsters: [], cat: null });
+    const dog = g.world.dogs[0];
+    let last = { ...dog }, squats = 0, poops = 0, left = 0;
+    for (let i = 0; i < 3000; i++) {
       g.invulnerable = 2;
       step(g, {});
-      assert.ok(Math.abs(dog.x - x) <= 1, `jumped sideways, seed ${seed}`);
-      if (dog.floor !== floor) assert.ok(dog.x < 0 || dog.x > 480, `changed floor on screen at x=${dog.x}, seed ${seed}`);
-      if (Math.sign(dog.vx) !== Math.sign(vx)) turns++;
-      ({ x, floor, vx } = dog);
+      if (dog.state === 'squat' && last.state !== 'squat') squats++;
+      if (dog.state === 'away' && last.state !== 'away') left++;
+      if (dog.state !== 'away' && last.state !== 'away') {
+        assert.ok(Math.abs(dog.x - last.x) <= 1.2, `jumped sideways, seed ${seed}`);
+        assert.equal(dog.floor, last.floor);
+        assert.equal(Math.sign(dog.vx), Math.sign(last.vx));
+      }
+      poops = g.world.hazards.filter((h) => h.type === 'poop').length;
+      last = { ...dog };
     }
-    assert.ok(turns >= 2 && turns <= 10, `turned ${turns} times, seed ${seed}`);
+    assert.ok(squats >= 1 && left >= 1, `seed ${seed}: ${squats} squats, ${left} exits`);
+    assert.ok(poops >= 1 && poops <= g.world.d.maxPoop, `seed ${seed}: ${poops} poops`);
   }
 });
