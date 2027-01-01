@@ -2,7 +2,7 @@
 
 Clean every house. Mind the dog.
 
-**Play:** https://claytonzo.github.io/vacuum/
+**Play:** https://vacuum.fandre.com/
 
 You are a vacuum cleaner. Each house has five floors, from the kitchen up to the attic. Suck up every bit of mess to move to the next house, while dodging what a vacuum should never run over.
 
@@ -30,7 +30,7 @@ Phones and tablets get on-screen buttons.
 
 ## Classic
 
-[`classic/`](https://claytonzo.github.io/vacuum/classic/) runs the original Atari 8-bit game, written in 6502 assembly (`classic/vacuum.asm`), on a small emulator in JavaScript. It needs no Atari ROMs.
+[`classic/`](https://vacuum.fandre.com/classic/) runs the original Atari 8-bit game, written in 6502 assembly (`classic/vacuum.asm`), on a small emulator in JavaScript. It needs no Atari ROMs.
 
 ## Development
 
