@@ -2,6 +2,7 @@
 export const W = 480, H = 336;
 export const FLOORS = [88, 144, 200, 256, 312]; // y of each floor surface, top first
 export const LEFT = 14, RIGHT = W - 14;
+const OFFSTAGE = 24; // how far past the edge the dog goes before turning back
 export const START = { floor: 4, x: 36 };
 export const BIN = { floor: 4, x: W - 30 };
 const GRAVITY = 0.25;
@@ -99,7 +100,7 @@ export function buildLevel(level, seed) {
     m.y = FLOORS[m.floor];
     monsters.push(m);
   }
-  const dog = d.dog ? { floor: 1 + Math.floor(r() * 3), x: r() < 0.5 ? LEFT + 10 : RIGHT - 10, vx: 0.6, drop: 420 } : null;
+  const dog = d.dog ? { floor: 1 + Math.floor(r() * 3), x: -OFFSTAGE, vx: 0.6, drop: 420 } : null;
   const cat = d.cat ? { floor: Math.floor(r() * 4), x: between(60, W - 60), vx: 0, nap: 120 } : null;
 
   return { level, room: ROOMS[(level - 1) % ROOMS.length], d, ladders, hazards, mess, bunnies, monsters, dog, cat, powerups: [] };
@@ -371,9 +372,9 @@ function updatePets(g) {
   const { dog, cat, hazards } = g.world;
   if (dog) {
     dog.x += dog.vx;
-    if (dog.x < LEFT + 12 || dog.x > RIGHT - 12) {
+    if ((dog.x < -OFFSTAGE && dog.vx < 0) || (dog.x > W + OFFSTAGE && dog.vx > 0)) {
       dog.vx = -dog.vx;
-      // the dog wanders to another floor while off at the wall
+      // out of sight, so it can come back on another floor
       if (g.random() < 0.5) dog.floor = Math.floor(g.random() * 4);
     }
     if (--dog.drop <= 0) {
@@ -381,7 +382,8 @@ function updatePets(g) {
       const roomy = !hazards.some((h) => h.floor === dog.floor && Math.abs(h.x - dog.x) < 76);
       const offLadder = !g.world.ladders.some((l) => (l.top === dog.floor || l.top === dog.floor - 1) && Math.abs(l.x - dog.x) < 30);
       const fair = !(dog.floor === g.player.floor && Math.abs(g.player.x - dog.x) < 70);
-      if (roomy && offLadder && fair && hazards.length < 14) {
+      const indoors = dog.x > LEFT + 10 && dog.x < RIGHT - 10;
+      if (indoors && roomy && offLadder && fair && hazards.length < 14) {
         hazards.push({ type: 'poop', floor: dog.floor, x: Math.round(dog.x) });
         g.events.push('woof');
       }

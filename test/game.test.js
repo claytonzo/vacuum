@@ -161,3 +161,23 @@ test('long random play never crashes', () => {
     }
   }
 });
+
+test('the dog walks smoothly and only changes floor out of sight', () => {
+  for (let seed = 0; seed < 40; seed++) {
+    const g = createGame(seed);
+    startLevel(g, 2);
+    g.mode = 'play';
+    Object.assign(g.world, { monsters: [] });
+    const dog = g.world.dog;
+    let { x, floor, vx } = dog, turns = 0;
+    for (let i = 0; i < 6000; i++) {
+      g.invulnerable = 2;
+      step(g, {});
+      assert.ok(Math.abs(dog.x - x) <= 1, `jumped sideways, seed ${seed}`);
+      if (dog.floor !== floor) assert.ok(dog.x < 0 || dog.x > 480, `changed floor on screen at x=${dog.x}, seed ${seed}`);
+      if (Math.sign(dog.vx) !== Math.sign(vx)) turns++;
+      ({ x, floor, vx } = dog);
+    }
+    assert.ok(turns >= 2 && turns <= 10, `turned ${turns} times, seed ${seed}`);
+  }
+});
