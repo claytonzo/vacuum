@@ -811,7 +811,7 @@ OverText:  .sbyte "GAME OVER  SCORE 000000  PRESS RETURN   "
 
 	*= $6000
 TitleText:
-	.sbyte "              V A C U U M               "
+	.sbyte "            S U C K   I T !             "
 	.sbyte "  Collect the dirt. Dodge the monster.  "
 	.sbyte "       ARROWS ........ move, climb      "
 	.sbyte "       SPACE ......... fire             "

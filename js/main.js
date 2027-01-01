@@ -25,7 +25,7 @@ try {
 // copying needs a real key press or tap, so it is handled here, not in the game loop
 async function share() {
   if (game.mode !== 'over') return;
-  const kind = game.daily ? `Daily Clean ${game.today}` : 'Vacuum';
+  const kind = game.daily ? `Daily Clean ${game.today}` : 'Suck It!';
   const result = `${kind}\nHouse ${game.level} · ${game.score} points · ${'★'.repeat(Math.min(game.stars, 12))}\nhttps://vacuum.fandre.com`;
   try {
     await navigator.clipboard.writeText(result);

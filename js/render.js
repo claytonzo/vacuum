@@ -441,7 +441,7 @@ function scene(g, t) {
   if (g.mode === 'title' || g.mode === 'select') {
     rect(0, 0, W, H, '#14213d');
     for (let i = 0; i < 40; i++) disc((i * 97 + t / 3) % W, (i * 53) % H, 1 + (i % 3), '#ffffff18');
-    text('V A C U U M', W / 2, 52, 38, '#ffd23f');
+    text('S U C K   I T !', W / 2, 52, 38, '#ffd23f');
     if (g.mode === 'title') {
       text('Clean every house. Mind the dog.', W / 2, 80, 13);
       VACUUMS.forEach((v, i) => drawVacuum(c, v.id, 120 + i * 80, 140, 1, t));
