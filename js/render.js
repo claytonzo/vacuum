@@ -467,7 +467,6 @@ function scene(g, t) {
         c.scale(2, 2);
         drawVacuum(c, v.id, 0, 0, 1);
         c.restore();
-        c = ctx;
         text(v.name, x, 196, 10, chosen ? '#ffd23f' : '#fff');
       });
       const v = VACUUMS[g.choice];
