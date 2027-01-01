@@ -562,7 +562,9 @@ function updatePets(g) {
       }
     } else {
       cat.x += cat.vx;
-      if (cat.x < LEFT + 8 || cat.x > RIGHT - 8) cat.vx = -cat.vx;
+      // always head back inward: flipping blindly can trap it against the wall
+      if (cat.x < LEFT + 8) cat.vx = Math.abs(cat.vx);
+      if (cat.x > RIGHT - 8) cat.vx = -Math.abs(cat.vx);
       if (--cat.run <= 0) {
         cat.vx = 0;
         cat.nap = 150;

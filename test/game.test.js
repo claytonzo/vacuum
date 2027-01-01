@@ -320,3 +320,24 @@ test('after a death the boss is moved away from where you restart', () => {
   run(g, 120);
   assert.deepEqual([g.mode, g.world.boss.floor], ['play', 0]);
 });
+
+test('the cat never gets stuck jittering against a wall', () => {
+  for (let seed = 0; seed < 60; seed++) {
+    const g = createGame(seed);
+    startLevel(g, 3 + (seed % 6));
+    g.mode = 'play';
+    Object.assign(g.world, { monsters: [], dogs: [], boss: null });
+    const cat = g.world.cat;
+    let vx = cat.vx, sinceTurn = 99;
+    for (let i = 0; i < 20000; i++) {
+      g.invulnerable = 2;
+      step(g, {});
+      sinceTurn++;
+      if (cat.vx * vx < 0) {
+        assert.ok(sinceTurn > 10, `turned twice in ${sinceTurn} ticks at x=${cat.x.toFixed(1)}, seed ${seed}`);
+        sinceTurn = 0;
+      }
+      vx = cat.vx;
+    }
+  }
+});
