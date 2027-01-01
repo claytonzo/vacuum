@@ -28,6 +28,14 @@ Phones and tablets get on-screen buttons.
 - **Power-ups:** coins, filters (shield) and batteries (turbo, and you can eat the monster).
 - Houses get harder: more clutter, more visits from the dog, faster monsters, then two of them, and the power goes out.
 
+## Keep playing
+
+- **Upgrades:** after each house, pick one of three vacuum parts.
+- **Stars:** clean the house, keep all your vacuums, and beat the clock.
+- **Bosses:** every fourth house has a Giant Hairball.
+- **Daily Clean:** the same houses for everyone, every day. Press up or down when choosing a vacuum, then C to copy your result.
+- **Achievements:** ten to collect, saved in your browser.
+
 ## Classic
 
 [`classic/`](https://vacuum.fandre.com/classic/) runs the original Atari 8-bit game, written in 6502 assembly (`classic/vacuum.asm`), on a small emulator in JavaScript. It needs no Atari ROMs.

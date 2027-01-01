@@ -1,4 +1,5 @@
 // Game rules only: no DOM, no audio, no drawing. step() advances 1/60 s.
+import { offerUpgrades, unlock, burst, updateParticles } from './extras.js';
 export const W = 480, H = 336;
 export const FLOORS = [88, 144, 200, 256, 312]; // y of each floor surface, top first
 export const LEFT = 14, RIGHT = W - 14;
@@ -52,13 +53,14 @@ export function difficulty(level) {
     hazards: Math.min(2 + level, 12),
     mess: Math.min(9 + level * 2, 24),
     bunnies: Math.min(1 + Math.floor(level / 2), 5),
-    monsters: level >= 4 ? 2 : 1,
+    monsters: level >= 5 ? 2 : 1,
     monsterSpeed: Math.min(0.45 + level * 0.08, 1.25),
     dogs: level >= 4 ? 2 : 1,
     dogEvery: Math.max(240, 660 - level * 60),
     maxPoop: Math.min(3 + level, 10),
     cat: level >= 3,
-    dark: level % 6 === 5, // every Basement
+    dark: level % 6 === 5, // the power cut
+    boss: level % 4 === 0,
     stairs: level <= 2 ? 2 : 1,
   };
 }
@@ -134,7 +136,9 @@ export function buildLevel(level, seed) {
   for (let i = 0; i < d.dogs; i++) dogs.push({ state: 'away', wait: 150 + i * 300, floor: 0, x: -OFFSTAGE, vx: 0, spot: null, coat: 0 });
   const cat = d.cat ? { floor: Math.floor(r() * 4), x: between(60, W - 60), vx: 0, nap: 120 } : null;
 
-  return { level, house: HOUSES[(level - 1) % HOUSES.length], d, stairs, hazards, mess, bunnies, monsters, dogs, cat, powerups: [] };
+  const hp = d.boss ? 60 + level * 10 : 0;
+  const boss = d.boss ? { floor: 0, x: W / 2, dir: 1, hp, max: hp, jump: 420, shed: 360, warn: null } : null;
+  return { level, house: HOUSES[(level - 1) % HOUSES.length], d, stairs, hazards, mess, bunnies, monsters, dogs, cat, boss, powerups: [], total: mess.length + bunnies.length };
 }
 
 // is x on this floor clear of the top and bottom of every staircase?
@@ -145,8 +149,24 @@ function stairsClear(stairs, floor, x, gap) {
   });
 }
 
-export function createGame(seed = Date.now() >>> 0) {
+export const parTicks = (world) => (35 + world.mess.length * 3) * 60;
+
+// the vacuum you chose, plus the parts you have added
+export function stats(g) {
+  const v = VACUUMS[g.choice], up = (id) => g.up[id] || 0;
   return {
+    ...v,
+    speed: v.speed * (1 + 0.08 * up('motor')),
+    jump: v.jump * (1 + 0.05 * up('springs')),
+    bag: v.bag + 8 * up('bag'),
+    reach: v.reach * (1 + 0.25 * up('nozzle')),
+    heat: v.heat * (1 - 0.25 * up('vents')),
+  };
+}
+
+export function createGame(seed = Date.now() >>> 0, today = '2027-01-01') {
+  return {
+    W, today, daily: false, up: {}, offer: [], pick: 0, stars: 0, earned: 0, achievements: [], particles: [], shake: 0, freeze: 0, buffer: 0, airJumps: 0,
     seed, random: rng(seed ^ 0x5a5a), mode: 'title', timer: 0, ticks: 0, choice: 0,
     score: 0, high: 0, lives: 3, level: 1, prev: {}, events: [], popups: [],
     player: null, world: null, bag: 0, heat: 0, overheated: false, combo: 0, comboTimer: 0, slide: 0, muck: 0,
@@ -154,22 +174,27 @@ export function createGame(seed = Date.now() >>> 0) {
   };
 }
 
-const vac = (g) => VACUUMS[g.choice];
+const vac = stats;
 
 function respawn(g) {
   g.player = { floor: START.floor, x: START.x, y: FLOORS[START.floor], vy: 0, on: 'ground', face: 1, stair: null };
   g.invulnerable = 120;
   g.turbo = g.clog = g.muck = g.slide = g.heat = 0;
   g.overheated = false;
+  g.buffer = g.airJumps = g.freeze = 0;
 }
 
 export function startLevel(g, level) {
   g.level = level;
   g.world = buildLevel(level, g.seed);
   g.bag = g.combo = 0;
-  g.shield = !!vac(g).armor;
+  g.shield = !!(vac(g).armor || g.up.filter);
   g.popups = [];
+  g.particles = [];
+  g.livesAtStart = g.lives;
+  g.ticks = 0;
   g.powerTimer = 400;
+  g.par = parTicks(g.world);
   respawn(g);
   g.mode = 'intro';
   g.timer = 120;
@@ -179,6 +204,11 @@ function newGame(g) {
   g.score = 0;
   g.lives = 3;
   g.nextLife = 5000;
+  g.up = {};
+  g.stars = 0;
+  // a daily run is the same for everyone; any other run is new
+  g.seed = g.daily ? Number(g.today.replaceAll('-', '')) : Math.floor(g.random() * 4294967296);
+  if (g.daily) g.random = rng(g.seed);
   startLevel(g, 1);
 }
 
@@ -198,6 +228,8 @@ function collect(g, base, x, y) {
   g.combo = g.comboTimer > 0 ? Math.min(g.combo + 1, 5) : 1;
   g.comboTimer = 150;
   g.bag++;
+  burst(g, x, y - 5, '#fff3b0', 5);
+  if (g.combo === 5) unlock(g, 'combo');
   addScore(g, base * g.combo, x, y - 14);
   g.events.push('pickup');
 }
@@ -205,6 +237,8 @@ function collect(g, base, x, y) {
 function hit(g, cause) {
   if (g.invulnerable > 0) return;
   g.events.push('hit');
+  g.shake = 18;
+  burst(g, g.player.x, g.player.y - 10, '#ff6b6b', 14);
   if (g.shield) {
     g.shield = false;
     g.invulnerable = 90;
@@ -263,17 +297,30 @@ function movePlayer(g, input, jumpPressed) {
       p.x = stairX(stair, p.y);
       return;
     }
-    if (jumpPressed) {
+    if (jumpPressed || g.buffer > 0) {
       p.on = 'air';
       p.vy = -v.jump;
+      g.buffer = 0;
+      g.airJumps = g.up.double ? 1 : 0;
       speed = v.speed * (g.turbo > 0 ? 1.35 : 1) * (g.bag >= v.bag ? 0.85 : 1);
       g.events.push('jump');
     }
   }
 
+  else if (p.on === 'air' && jumpPressed) {
+    if (g.airJumps > 0) {
+      g.airJumps--;
+      p.vy = -v.jump * 0.75;
+      burst(g, p.x, p.y, '#cfe8ff', 6);
+      g.events.push('jump');
+    } else {
+      g.buffer = 8; // pressed just before landing: jump as soon as we touch down
+    }
+  }
+
   p.x = Math.min(RIGHT, Math.max(LEFT, p.x + dx * speed));
   if (p.on === 'air') {
-    p.y += p.vy;
+    p.y = Math.max(FLOORS[p.floor] - 48, p.y + p.vy); // never through the ceiling
     p.vy += GRAVITY;
     if (p.y >= FLOORS[p.floor]) {
       p.y = FLOORS[p.floor];
@@ -293,6 +340,8 @@ function inSuction(g, floor, x) {
 
 const touching = (g, floor, x, halfWidth, height = 20) => {
   const p = g.player;
+  const here = p.on === 'stairs' ? floor === p.stair.top || floor === p.stair.top + 1 : floor === p.floor;
+  if (!here) return false;
   return Math.abs(p.x - x) < halfWidth + 8 && p.y > FLOORS[floor] - height && p.y - 20 < FLOORS[floor];
 };
 
@@ -327,6 +376,8 @@ function updateMess(g) {
   }
   if (g.bag > 0 && p.floor === BIN.floor && p.on === 'ground' && Math.abs(p.x - BIN.x) < 16) {
     addScore(g, g.bag * 5, BIN.x, FLOORS[BIN.floor] - 30);
+    if (g.bag >= v.bag) unlock(g, 'bin');
+    burst(g, BIN.x, FLOORS[BIN.floor] - 20, '#c89b6d', 16);
     g.bag = 0;
     g.events.push('empty');
   }
@@ -366,7 +417,7 @@ function updateHazards(g) {
     const say = (text) => g.popups.push({ text, x: h.x, y: FLOORS[h.floor] - 30, life: 60 });
     if (h.type === 'sock' || h.type === 'cord') {
       list.splice(i, 1);
-      g.clog = h.type === 'sock' ? 300 : 180;
+      g.clog = (h.type === 'sock' ? 300 : 180) / (g.up.grip ? 2 : 1);
       say(h.type === 'sock' ? 'SOCK CLOG!' : 'TANGLED!');
       g.events.push('clog');
     } else if (h.type === 'banana') {
@@ -376,7 +427,8 @@ function updateHazards(g) {
       g.events.push('slip');
     } else if (h.type === 'poop') { // disgusting, but not fatal
       list.splice(i, 1);
-      g.muck = 300;
+      g.muck = g.up.grip ? 150 : 300;
+      burst(g, h.x, FLOORS[h.floor] - 4, '#7d4a22', 10);
       say('EWW! STICKY WHEELS');
       g.events.push('clog');
     } else if (g.invulnerable === 0) {
@@ -431,6 +483,10 @@ function updateMonster(g, m) {
     if (g.turbo > 0) {
       addScore(g, 250, m.x, m.y - 20);
       g.events.push('eat');
+      g.freeze = 7;
+      g.shake = 10;
+      burst(g, m.x, m.y - 12, '#7fb43a', 24);
+      unlock(g, 'eater');
       Object.assign(m, { floor: p.floor < 2 ? 4 : 0, wait: 360, climb: 0, x: m.x < W / 2 ? W - 40 : 40 });
       m.y = FLOORS[m.floor];
     } else {
@@ -532,6 +588,7 @@ function updatePowerups(g) {
     }
     if (inSuction(g, u.floor, u.x)) u.x += Math.sign(g.player.x - u.x) * 2;
     if (!touching(g, u.floor, u.x, 7, 16)) continue;
+    burst(g, u.x, FLOORS[u.floor] - 10, '#7fe3ff', 12);
     list.splice(i, 1);
     const y = FLOORS[u.floor] - 24;
     if (u.type === 'coin') addScore(g, 100, u.x, y);
@@ -547,31 +604,97 @@ function updatePowerups(g) {
   }
 }
 
+// every fourth house has a giant hairball: suck it down to nothing
+function updateBoss(g) {
+  const b = g.world.boss, p = g.player;
+  if (!b) return;
+  const near = inSuction(g, b.floor, b.x) || inSuction(g, b.floor, b.x - p.face * 18);
+  if (near) {
+    b.hp -= 0.45;
+    if (g.ticks % 5 === 0) burst(g, b.x - p.face * 14, FLOORS[b.floor] - 16, '#8d7f96', 3);
+  }
+  const speed = (0.35 + g.level * 0.02) * (near ? 0.35 : 1);
+  if (b.floor === p.floor) b.dir = Math.sign(p.x - b.x) || b.dir;
+  b.x += b.dir * speed;
+  if (b.x < 30 || b.x > W - 30) {
+    b.dir = -b.dir;
+    b.x = Math.min(W - 30, Math.max(30, b.x));
+  }
+  // it bounds to your floor, after a warning
+  if (--b.jump <= 0) {
+    if (b.warn === null) {
+      b.warn = p.floor;
+      b.jump = 80;
+      g.events.push('meow');
+    } else {
+      b.floor = b.warn;
+      if (Math.abs(b.x - p.x) < 90) b.x = p.x < W / 2 ? p.x + 120 : p.x - 120;
+      b.warn = null;
+      b.jump = 420;
+      g.shake = 12;
+    }
+  }
+  if (--b.shed <= 0) {
+    b.shed = 420;
+    if (g.world.bunnies.length < 6) g.world.bunnies.push({ floor: b.floor, x: b.x, vx: b.dir * -0.5, hop: 0 });
+  }
+  if (b.hp <= 0) {
+    g.world.boss = null;
+    addScore(g, 500 * g.level, b.x, FLOORS[b.floor] - 30);
+    burst(g, b.x, FLOORS[b.floor] - 18, '#c9c4cc', 60);
+    g.shake = 30;
+    g.freeze = 12;
+    g.events.push('eat');
+    unlock(g, 'boss');
+  } else if (touching(g, b.floor, b.x, 14, 30)) {
+    hit(g, 'boss');
+  }
+}
+
+function finishHouse(g) {
+  const quick = g.ticks <= g.par, safe = g.lives >= g.livesAtStart;
+  g.earned = 1 + (safe ? 1 : 0) + (quick ? 1 : 0);
+  g.stars += g.earned;
+  g.bonus = 500 * g.level + Math.max(0, 1000 - Math.floor(g.ticks / 12)) + g.bag * 5 + g.earned * 200;
+  addScore(g, g.bonus);
+  unlock(g, 'tidy');
+  if (g.earned === 3) unlock(g, 'spotless');
+  g.mode = 'clear';
+  g.timer = 240;
+  g.sucking = false;
+  g.events.push('clear');
+}
+
 function play(g, input, jumpPressed) {
   g.ticks++;
+  if (g.buffer > 0) g.buffer--;
+  // jumping clean over a dog's mess
+  const p = g.player;
+  if (p.on === 'air' && g.world.hazards.some((h) => h.type === 'poop' && h.floor === p.floor && Math.abs(h.x - p.x) < 4)) unlock(g, 'hop');
   for (const key of ['turbo', 'clog', 'muck', 'slide', 'invulnerable', 'comboTimer']) if (g[key] > 0) g[key]--;
   useSuction(g, input);
   movePlayer(g, input, jumpPressed);
   updateBunnies(g);
+  if (g.up.magnet) {
+    for (const m of g.world.mess) {
+      if (m.floor === g.player.floor && Math.abs(m.x - g.player.x) < 45 && g.bag < vac(g).bag) m.x += Math.sign(g.player.x - m.x) * 0.8;
+    }
+  }
   updateMess(g);
   updatePowerups(g);
   updateHazards(g);
   if (g.mode === 'play') updatePets(g);
   for (const m of g.world.monsters) if (g.mode === 'play') updateMonster(g, m);
-  if (g.mode === 'play' && g.world.mess.length === 0 && g.world.bunnies.length === 0) {
-    g.bonus = 500 * g.level + Math.max(0, 1000 - Math.floor(g.ticks / 12)) + g.bag * 5;
-    addScore(g, g.bonus);
-    g.mode = 'clear';
-    g.timer = 240;
-    g.sucking = false;
-    g.events.push('clear');
-  }
+  if (g.mode === 'play') updateBoss(g);
+  if (g.score >= 10000) unlock(g, 'rich');
+  if (g.mode === 'play' && g.world.mess.length === 0 && g.world.bunnies.length === 0 && !g.world.boss) finishHouse(g);
 }
 
 export function step(g, input) {
   g.events.length = 0;
   const pressed = (k) => !!input[k] && !g.prev[k];
   const go = pressed('start') || pressed('jump');
+  if (g.mode !== 'paused') updateParticles(g);
 
   for (const pop of g.popups) {
     if (g.mode !== 'paused') {
@@ -588,16 +711,19 @@ export function step(g, input) {
     case 'select':
       if (pressed('left')) g.choice = (g.choice + VACUUMS.length - 1) % VACUUMS.length;
       if (pressed('right')) g.choice = (g.choice + 1) % VACUUMS.length;
+      if (pressed('up') || pressed('down')) g.daily = !g.daily;
       if (go) newGame(g);
       break;
     case 'intro':
       if (--g.timer <= 0 || pressed('start')) {
         g.mode = 'play';
         g.ticks = 0;
+        g.par = parTicks(g.world);
       }
       break;
     case 'play':
       if (pressed('pause')) g.mode = 'paused';
+      else if (g.freeze > 0) g.freeze--; // hit-stop: a beat of stillness on the big moments
       else play(g, input, pressed('jump'));
       break;
     case 'paused':
@@ -608,17 +734,37 @@ export function step(g, input) {
         if (g.lives <= 0) {
           g.mode = 'over';
           g.timer = 60;
+          if (g.daily) unlock(g, 'daily');
         } else {
           respawn(g);
           for (const [i, m] of g.world.monsters.entries()) {
             Object.assign(m, { floor: 0, y: FLOORS[0], climb: 0, wait: 120 + i * 180, x: i ? W - 40 : 40 });
           }
+          if (g.world.boss) Object.assign(g.world.boss, { floor: 0, x: W / 2, warn: null, jump: 420 });
           g.mode = 'play';
         }
       }
       break;
     case 'clear':
-      if (--g.timer <= 0) startLevel(g, g.level + 1);
+      if (--g.timer <= 0) {
+        // the offer depends only on the run and the house, so daily runs match
+        g.offer = offerUpgrades(g.up, rng(g.seed + g.level * 131));
+        g.pick = 1;
+        g.mode = 'upgrade';
+        g.timer = 30; // ignore a jump that was already under way
+      }
+      break;
+    case 'upgrade':
+      if (g.timer > 0) g.timer--;
+      if (pressed('left')) g.pick = (g.pick + g.offer.length - 1) % g.offer.length;
+      if (pressed('right')) g.pick = (g.pick + 1) % g.offer.length;
+      if (go && g.timer === 0) {
+        const id = g.offer[g.pick];
+        g.up[id] = (g.up[id] || 0) + 1;
+        if (id === 'spare') g.lives++;
+        startLevel(g, g.level + 1);
+        if (g.level === 5) unlock(g, 'streak');
+      }
       break;
     case 'over':
       if (g.timer > 0) g.timer--;

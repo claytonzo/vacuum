@@ -1,5 +1,6 @@
 // Draws a game state onto a 480 x 336 canvas. All art is drawn in code.
-import { W, H, FLOORS, BIN, VACUUMS, ROOMS, stairEnds, bunnySize } from './game.js';
+import { W, H, FLOORS, BIN, VACUUMS, ROOMS, stairEnds, bunnySize, stats } from './game.js';
+import { UPGRADES, ACHIEVEMENTS } from './extras.js';
 
 // wallpaper, wallpaper pattern, floor boards
 const THEMES = {
@@ -386,8 +387,10 @@ function hud(g) {
   text(`SCORE ${g.score}`, 6, 14, 12, '#fff', 'left');
   text(`HIGH ${g.high}`, 6, 28, 10, '#9fb0c8', 'left');
   text(`${g.level}. ${g.world.house}`, W / 2, 14, 12, '#ffd23f');
-  text(`mess left ${g.world.mess.length + g.world.bunnies.length}`, W / 2, 28, 10, '#9fb0c8');
-  const bag = g.bag / VACUUMS[g.choice].bag;
+  const left = g.world.mess.length + g.world.bunnies.length, total = Math.max(g.world.total, left);
+  const clock = Math.max(0, Math.ceil((g.par - g.ticks) / 60));
+  text(`${Math.round(100 * (1 - left / total))}% clean  ${clock ? `★${clock}s` : ''}`, W / 2, 28, 10, '#9fb0c8');
+  const bag = g.bag / stats(g).bag;
   meter(300, 'BAG', bag, '#c89b6d', bag >= 1 && g.ticks % 30 < 15);
   meter(390, 'HEAT', g.heat / 100, '#ffb02e', g.overheated);
   text(`VACS ${g.lives}`, 300, 28, 11, '#fff', 'left');
@@ -407,11 +410,34 @@ const CAUSES = {
   lego: 'A LEGO brick cracked your nozzle.', blocks: 'Toy blocks jammed the brushes.',
   duck: 'You swallowed a rubber duck. Squeak.', car: 'Run over by a toy car.', ball: 'Bonked by a bouncy ball.',
   skate: 'You tripped on a roller skate.', trap: 'SNAP! Mousetrap.', puddle: 'Water in the motor!',
-  monster: 'The Grime Monster got you.', dog: 'The dog tackled you.', cat: 'The cat attacked.',
+  monster: 'The Grime Monster got you.', dog: 'The dog tackled you.', cat: 'The cat attacked.', boss: 'Buried by the Giant Hairball.',
 };
+
+function drawBoss(b, t) {
+  const y = FLOORS[b.floor], r = 12 + 10 * (b.hp / b.max);
+  if (b.warn !== null && t % 12 < 6) text('▼', b.x, FLOORS[b.warn] - 38, 18, '#ff5252');
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + Math.sin(t / 20) * 0.2;
+    line(b.x, y - r, b.x + Math.cos(a) * (r + 7), y - r + Math.sin(a) * (r + 4), '#6f6378', 2);
+  }
+  disc(b.x, y - r, r, '#8d7f96');
+  disc(b.x - r / 3, y - r / 2, r / 2.5, '#9d90a6');
+  eyes(b.x, y - r - 3, b.dir, 10);
+  line(b.x - 8, y - r - 9, b.x - 2, y - r - 6, '#222', 2);
+  line(b.x + 8, y - r - 9, b.x + 2, y - r - 6, '#222', 2);
+  rect(b.x - 20, y - r * 2 - 10, 40, 5, '#000a');
+  rect(b.x - 19, y - r * 2 - 9, Math.max(0, Math.round(38 * b.hp / b.max)), 3, '#ff5252');
+}
 
 export function render(ctx, g, t) {
   c = ctx;
+  c.save();
+  if (g.shake > 0 && !g.calm && g.mode !== 'paused') c.translate(((t * 7) % 5 - 2) * g.shake / 10, ((t * 11) % 5 - 2) * g.shake / 10);
+  scene(g, t);
+  c.restore();
+}
+
+function scene(g, t) {
   if (g.mode === 'title' || g.mode === 'select') {
     rect(0, 0, W, H, '#14213d');
     for (let i = 0; i < 40; i++) disc((i * 97 + t / 3) % W, (i * 53) % H, 1 + (i % 3), '#ffffff18');
@@ -427,8 +453,11 @@ export function render(ctx, g, t) {
         ['Empty a full bag at the BIN', 100, 12, '#7fe3ff'],
         [t % 60 < 40 ? 'PRESS ENTER OR TAP JUMP' : '', 124, 14, '#ffd23f'],
       ], 170, 140);
+      text(`achievements ${g.achievements.length} / ${Object.keys(ACHIEVEMENTS).length}`, W / 2, 328, 11, '#9fb0c8');
     } else {
       text('Choose your vacuum', W / 2, 84, 14);
+      text(g.daily ? `DAILY CLEAN ${g.today}: same houses for everyone` : 'FREE CLEAN: new houses every run', W / 2, 292, 11, '#7dff9b');
+      text('UP / DOWN to switch', W / 2, 328, 10, '#9fb0c8');
       VACUUMS.forEach((v, i) => {
         const x = 70 + i * 113, chosen = i === g.choice;
         rect(x - 50, 104, 100, 100, chosen ? '#33466e' : '#1d2b4a');
@@ -460,9 +489,14 @@ export function render(ctx, g, t) {
   w.dogs.forEach((d) => drawDog(d, t));
   if (w.cat) drawCat(w.cat, t);
   w.monsters.forEach((m) => drawMonster(m, t, g.turbo > 0));
+  if (w.boss) drawBoss(w.boss, t);
+
+  // the last few bits of mess get a marker, so nothing hides
+  const leftovers = [...w.mess, ...w.bunnies];
+  if (leftovers.length <= 3 && t % 30 < 22) for (const m of leftovers) text('▼', m.x, FLOORS[m.floor] - 20, 10, '#7dff9b');
 
   if (g.sucking) {
-    const reach = VACUUMS[g.choice].reach * (g.turbo > 0 ? 1.4 : 1);
+    const reach = stats(g).reach * (g.turbo > 0 ? 1.4 : 1);
     for (let i = 0; i < 9; i++) {
       const far = reach - ((t * 3 + i * 17) % reach);
       const spread = ((i % 3) - 1) * far * 0.14;
@@ -482,25 +516,48 @@ export function render(ctx, g, t) {
     glow.addColorStop(1, '#000c');
     rect(0, 34, W, H - 34, glow);
   }
+  for (const p of g.particles) rect(p.x - 1.5, p.y - 1.5, 3, 3, p.color);
+  if (g.achievements.length >= 6 && t % 6 < 3) disc(p.x - p.face * (10 + (t % 9)), p.y - 4 - (t % 7), 1.5, '#ffd23f');
   for (const pop of g.popups) text(pop.text, Math.min(W - 70, Math.max(70, pop.x)), pop.y, 11, '#fff7a8');
   hud(g);
 
   if (g.mode === 'intro') {
-    const news = { 1: 'Suck up the mess. Watch for the dog.', 2: 'Socks, toy cars and spills.', 3: 'The CAT is awake. Banana peels!', 4: 'Two dogs, two monsters, mousetraps.', 5: 'The lights are out!' };
+    const news = { 1: 'Suck up the mess. Watch for the dog.', 2: 'Socks, toy cars and spills.', 3: 'The CAT is awake. Banana peels!', 4: 'BOSS! Suck up the Giant Hairball.', 5: 'The lights are out! Two monsters.' };
     panel([
       [`HOUSE ${g.level}: ${w.house.toUpperCase()}`, 34, 20, '#ffd23f'],
-      [news[g.level] || 'Suck up every bit of mess.', 62, 12],
+      [news[g.level] || (w.boss ? 'The Giant Hairball is back!' : 'Suck up every bit of mess.'), 62, 12],
     ], 120, 84);
   }
   if (g.mode === 'paused') panel([['PAUSED', 38, 22, '#ffd23f'], ['press P to continue', 62, 12]], 130, 80);
   if (g.mode === 'hurt') panel([[CAUSES[g.cause] || 'Ouch!', 32, 13, '#ff8a80']], 140, 52);
-  if (g.mode === 'clear') panel([['HOUSE CLEAN!', 36, 24, '#7dff9b'], [`bonus ${g.bonus}`, 64, 14]], 120, 84);
+  if (g.mode === 'clear') {
+    panel([
+      ['HOUSE CLEAN!', 34, 24, '#7dff9b'],
+      ['★'.repeat(g.earned) + '☆'.repeat(3 - g.earned), 66, 26, '#ffd23f'],
+      [`bonus ${g.bonus}`, 90, 14],
+      ['stars: cleaned, no vacuum lost, beat the clock', 108, 10, '#9fb0c8'],
+    ], 110, 120);
+  }
+  if (g.mode === 'upgrade') {
+    panel([['Pick an upgrade', 30, 18, '#ffd23f'], ['LEFT / RIGHT, then ENTER or JUMP', 166, 11, '#9fb0c8']], 80, 180);
+    g.offer.forEach((id, i) => {
+      const u = UPGRADES.find((item) => item.id === id), x = W / 2 + (i - 1) * 134, chosen = i === g.pick;
+      rect(x - 63, 128, 126, 92, chosen ? '#33466e' : '#1d2b4a');
+      if (chosen) { c.strokeStyle = '#ffd23f'; c.lineWidth = 3; c.strokeRect(x - 63, 128, 126, 92); }
+      text(u.name, x, 150, 12, chosen ? '#ffd23f' : '#fff');
+      const words = u.text.split(' '), half = Math.ceil(words.length / 2);
+      text(words.slice(0, half).join(' '), x, 178, 10);
+      text(words.slice(half).join(' '), x, 192, 10);
+      if (g.up[id]) text(`owned ${g.up[id]}`, x, 212, 9, '#7fe3ff');
+    });
+  }
   if (g.mode === 'over') {
     panel([
       ['GAME OVER', 40, 28, '#ff8a80'],
       [`score ${g.score}`, 74, 16],
-      [`best ${g.high}   houses reached ${g.level}`, 98, 12, '#9fb0c8'],
-      ['ENTER to play again', 130, 13, '#ffd23f'],
-    ], 90, 150);
+      [`best ${g.high}   house ${g.level}   ★ ${g.stars}`, 98, 12, '#9fb0c8'],
+      [g.copied ? 'Result copied. Paste it to a friend!' : 'C or SHARE copies your result', 118, 11, '#7dff9b'],
+      ['ENTER to play again', 140, 13, '#ffd23f'],
+    ], 90, 160);
   }
 }

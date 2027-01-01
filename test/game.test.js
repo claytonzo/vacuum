@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, step, buildLevel, startLevel, stairEnds, FLOORS, VACUUMS, BIN, LEFT, RIGHT, HAZARD_HALF, bunnySize } from '../js/game.js';
+import { createGame, step, buildLevel, startLevel, stairEnds, FLOORS, VACUUMS, BIN, LEFT, RIGHT, HAZARD_HALF, bunnySize, stats } from '../js/game.js';
 
 const run = (g, ticks, input = {}) => { for (let i = 0; i < ticks; i++) step(g, input); };
 const tap = (g, key) => { step(g, {}); step(g, { [key]: true }); step(g, {}); };
@@ -11,7 +11,7 @@ function room(choice = 0) {
   g.choice = choice;
   startLevel(g, 1);
   g.mode = 'play';
-  Object.assign(g.world, { hazards: [], mess: [{ type: 'dust', floor: 0, x: 240 }], bunnies: [], monsters: [], powerups: [], dogs: [], cat: null });
+  Object.assign(g.world, { hazards: [], mess: [{ type: 'dust', floor: 0, x: 240 }], bunnies: [], monsters: [], powerups: [], dogs: [], cat: null, boss: null });
   g.invulnerable = 0;
   g.powerTimer = 1e9;
   return g;
@@ -158,8 +158,14 @@ test('cleaning the last piece moves on to a harder room', () => {
   g.world.mess = [{ type: 'dust', floor: 4, x: g.player.x }];
   step(g, {});
   assert.equal(g.mode, 'clear');
+  assert.equal(g.earned, 3);
   run(g, 250);
+  assert.equal(g.mode, 'upgrade');
+  assert.equal(new Set(g.offer).size, 3);
+  run(g, 40);
+  tap(g, 'jump');
   assert.deepEqual([g.mode, g.level, g.world.house], ['intro', 2, 'Family House']);
+  assert.equal(Object.values(g.up).reduce((a, b) => a + b), 1);
 });
 
 test('the monster finds a player on another floor, and turbo eats it', () => {
@@ -242,4 +248,75 @@ test('a dog walks in, squats, poops and leaves, without flickering', () => {
     assert.ok(squats >= 1 && left >= 1, `seed ${seed}: ${squats} squats, ${left} exits`);
     assert.ok(poops >= 1 && poops <= g.world.d.maxPoop, `seed ${seed}: ${poops} poops`);
   }
+});
+
+test('upgrades change the vacuum', () => {
+  const g = room();
+  const before = stats(g);
+  g.up = { nozzle: 1, bag: 1, motor: 1, springs: 1, vents: 1 };
+  const after = stats(g);
+  assert.ok(after.reach > before.reach && after.bag === before.bag + 8 && after.speed > before.speed);
+  assert.ok(after.jump > before.jump && after.heat < before.heat);
+});
+
+test('no jump, even upgraded, reaches the floor above', () => {
+  for (const [choice] of VACUUMS.entries()) {
+    const g = room(choice);
+    g.up = { springs: 2, double: 1 };
+    g.world.mess.push({ type: 'dust', floor: 3, x: g.player.x });
+    step(g, { jump: true });
+    run(g, 14);
+    step(g, { jump: true });
+    let highest = g.player.y;
+    for (let i = 0; i < 80; i++) { step(g, {}); highest = Math.min(highest, g.player.y); }
+    assert.ok(highest >= FLOORS[4] - 48);
+    assert.equal(g.world.mess.length, 2);
+    assert.equal(g.player.y, FLOORS[4]);
+  }
+});
+
+test('a jump pressed just before landing still happens', () => {
+  const g = room();
+  step(g, { jump: true });
+  while (g.player.vy < 0 || g.player.y < FLOORS[4] - 8) step(g, {});
+  step(g, { jump: true });
+  run(g, 8);
+  assert.equal(g.player.on, 'air');
+});
+
+test('a boss house stays dirty until the hairball is sucked away', () => {
+  const g = room(2);
+  assert.ok(buildLevel(4, 1).boss && !buildLevel(3, 1).boss);
+  g.world.mess = [];
+  g.world.boss = { floor: 4, x: 140, dir: 1, hp: 20, max: 20, jump: 9999, shed: 9999, warn: null };
+  step(g, {});
+  assert.equal(g.mode, 'play');
+  run(g, 80, { suck: true });
+  assert.equal(g.world.boss, null);
+  assert.equal(g.mode, 'clear');
+  assert.ok(g.achievements.includes('boss'));
+});
+
+test('the daily clean is the same houses for everyone', () => {
+  const start = (seed) => {
+    const g = createGame(seed, '2027-03-05');
+    tap(g, 'start');
+    tap(g, 'up');
+    tap(g, 'start');
+    return g;
+  };
+  assert.deepEqual(start(1).world, start(999).world);
+  const free = createGame(1);
+  tap(free, 'start');
+  tap(free, 'start');
+  assert.notDeepEqual(free.world.stairs, start(1).world.stairs);
+});
+
+test('after a death the boss is moved away from where you restart', () => {
+  const g = room();
+  g.world.boss = { floor: 4, x: 40, dir: -1, hp: 50, max: 50, jump: 9999, shed: 9999, warn: null };
+  step(g, {});
+  assert.equal(g.mode, 'hurt');
+  run(g, 120);
+  assert.deepEqual([g.mode, g.world.boss.floor], ['play', 0]);
 });
